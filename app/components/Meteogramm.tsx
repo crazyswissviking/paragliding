@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { LageDaten } from "../lib/lage/typen";
+import { lagePunkte, zeitLokal, type Punkt } from "../lib/lage/analyse";
+import Emagramm from "./Emagramm";
+import Grosswetterlage from "./Grosswetterlage";
 
 // ── Meteogramm Thun ───────────────────────────────────────────────────────
 // Zeigt Wolken, Temperatur, Niederschlag, Wind und Luftdruck für Thun (Open-Meteo)
 // und erzeugt bei jedem Laden automatisch eine Erklärung, was man gerade sieht.
 
-const THUN = { name: "Thun", lat: 46.758, lng: 7.628 };
+const THUN = { name: "Thun", lat: 46.758, lng: 7.628, hoehe: 560 };
 
 const TEXT = "#1f3a5a";
 const TEXT2 = "#5b7491";
@@ -62,6 +66,18 @@ async function ladeMeteogramm(): Promise<Geladen | null> {
       if (!Array.isArray(reihe) || reihe.length !== std.time.length) return null;
     }
     return { std, jetzt: indexJetzt(std.time), stand: standText() };
+  } catch {
+    return null;
+  }
+}
+
+async function ladeLage(): Promise<LageStand | null> {
+  try {
+    const res = await fetch("/api/lage");
+    if (!res.ok) return null;
+    const daten = (await res.json()) as LageDaten;
+    if (!daten || typeof daten !== "object") return null;
+    return { daten, ms: Date.now() };
   } catch {
     return null;
   }
@@ -147,14 +163,28 @@ function grad(v: number): string {
 }
 
 // ── Erklärung (automatisch aus den Daten) ─────────────────────────────────
-type Punkt = { icon: string; titel: string; text: string };
+type LageStand = { daten: LageDaten; ms: number };
 
-function erklaere(std: Std, jetzt: number): Punkt[] {
+function erklaere(std: Std, jetzt: number, lage: LageStand | null): Punkt[] {
   const n = std.time.length;
   const von = jetzt;
   const bis = Math.min(n, jetzt + 24);
   const heute = datumVon(std.time[jetzt]);
   const punkte: Punkt[] = [];
+
+  // Modellwerte für den Abgleich mit MeteoSchweiz-Text und Sondierung
+  const tagWerte: number[] = [];
+  for (let i = 0; i < n; i++) if (datumVon(std.time[i]) === heute && std.temperature_2m[i] != null) tagWerte.push(std.temperature_2m[i] as number);
+  const nullWerte = zahlen(std.freezing_level_height, von, bis);
+  const lp = lage
+    ? lagePunkte(lage.daten, {
+        ort: THUN.name,
+        hoeheBoden: THUN.hoehe,
+        tmaxHeute: tagWerte.length ? Math.max(...tagWerte) : null,
+        nullgradModell: mittel(nullWerte),
+        jetztMs: lage.ms,
+      })
+    : { vorne: [], hinten: [] };
 
   // 1) Himmel / Wolken
   {
@@ -312,6 +342,8 @@ function erklaere(std: Std, jetzt: number): Punkt[] {
     }
   }
 
+  punkte.push(...lp.hinten.filter((p) => !p.titel.startsWith("Ausblick")));
+
   // 8) Ausblick auf die nächsten Tage
   {
     const tage: string[] = [];
@@ -340,7 +372,8 @@ function erklaere(std: Std, jetzt: number): Punkt[] {
     if (zeilen.length) punkte.push({ icon: "📅", titel: "Ausblick", text: zeilen.join(" · ") });
   }
 
-  return punkte;
+  const ausblickMs = lp.hinten.filter((p) => p.titel.startsWith("Ausblick"));
+  return [...lp.vorne, ...punkte, ...ausblickMs];
 }
 
 // ── Zeichnen ──────────────────────────────────────────────────────────────
@@ -560,6 +593,7 @@ export default function Meteogramm({ version }: { version: number }) {
   const [daten, setDaten] = useState<Geladen | null>(null);
   const [fehler, setFehler] = useState(false);
   const [stunden, setStunden] = useState(48);
+  const [lage, setLage] = useState<LageStand | null>(null);
 
   useEffect(() => {
     let aktiv = true;
@@ -572,12 +606,16 @@ export default function Meteogramm({ version }: { version: number }) {
         setFehler(true);
       }
     });
+    // Grosswetterlage + Sondierung von MeteoSchweiz (über eigene API) – darf ausfallen, das Meteogramm bleibt dann wie bisher
+    ladeLage().then((l) => {
+      if (aktiv && l) setLage(l);
+    });
     return () => {
       aktiv = false;
     };
   }, [version]);
 
-  const punkte = useMemo(() => (daten ? erklaere(daten.std, daten.jetzt) : []), [daten]);
+  const punkte = useMemo(() => (daten ? erklaere(daten.std, daten.jetzt, lage) : []), [daten, lage]);
 
   const chip = (h: number): React.CSSProperties => ({
     border: `1px solid ${stunden === h ? BLAU : RAND}`,
@@ -626,8 +664,35 @@ export default function Meteogramm({ version }: { version: number }) {
             <div style={{ fontSize: 10, color: TEXT3, lineHeight: 1.5, marginTop: 8 }}>
               Der Text wird bei jeder Aktualisierung automatisch aus den Modelldaten für Thun erzeugt (Open-Meteo, Zeiten in Schweizer Ortszeit). Es sind Faustregeln –
               kein Wetterbriefing und keine Flugfreigabe; am Startplatz kann es anders sein.
+              {lage ? " Grosswetterlage, Texte und Sondierung: MeteoSchweiz." : ""}
             </div>
           </div>
+
+          {lage?.daten.sondierung && (
+            <div style={{ marginTop: 10, background: "#fff", border: `1px solid ${RAND}`, borderRadius: 12, padding: "10px 12px" }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: TEXT, marginBottom: 6 }}>
+                📈 Emagramm Payerne <span style={{ fontWeight: 400, color: TEXT2 }}>· Ballonsondierung {zeitLokal(lage.daten.sondierung.zeit)} Uhr</span>
+              </div>
+              <Emagramm s={lage.daten.sondierung} hBoden={THUN.hoehe} ortName={THUN.name} />
+              <div style={{ fontSize: 10, color: TEXT3, lineHeight: 1.5, marginTop: 6 }}>
+                Selbst gezeichnet aus den Messwerten von MeteoSchweiz (Payerne liegt rund 60 km westlich von Thun).
+                {lage.daten.sondierung.pdfUrl && (
+                  <>
+                    {" "}
+                    <a href={lage.daten.sondierung.pdfUrl} target="_blank" rel="noopener noreferrer" style={{ color: TEXT2 }}>Original-Emagramm (PDF)</a>
+                  </>
+                )}{" "}
+                · Quelle: MeteoSchweiz
+              </div>
+            </div>
+          )}
+
+          {lage && (lage.daten.karte || lage.daten.lage || lage.daten.nord) && (
+            <div style={{ marginTop: 10, background: "#fff", border: `1px solid ${RAND}`, borderRadius: 12, padding: "10px 12px" }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: TEXT, marginBottom: 6 }}>🗺 Grosswetterlage</div>
+              <Grosswetterlage lage={lage.daten} />
+            </div>
+          )}
         </>
       )}
     </section>
