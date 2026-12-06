@@ -10,9 +10,14 @@ import { supabase } from "../supabase";
 import { DASH_STANDARD, DASH_TABELLE, bereinigeAuswahl } from "../lib/dashboard";
 
 // Karte wird erst beim Einblenden geladen (MapLibre nur im Browser)
+// Die Karte steht zuoberst und lädt sofort beim Seitenaufruf (inkl. aller Messnetze) – ihr Ladebalken steckt in der Komponente selbst.
 const WindKarte = dynamic(() => import("./WindKarte"), {
   ssr: false,
-  loading: () => <p style={{ margin: "0 0 16px", fontSize: 12, color: "#5b7491" }}>Karte wird geladen…</p>,
+  loading: () => (
+    <div style={{ height: 380, borderRadius: 14, border: "1px solid #cfe0f2", background: "#e8eef5", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#5b7491" }}>
+      Karte wird geladen…
+    </div>
+  ),
 });
 
 // ── Farben ────────────────────────────────────────────────────────────────
@@ -546,26 +551,7 @@ export default function FlugWetter() {
   const [messGeladen, setMessGeladen] = useState(false);
   const [dashKeys, setDashKeys] = useState<string[]>(DASH_STANDARD);
   const [alleMess, setAlleMess] = useState(false);
-  const [karteOffen, setKarteOffen] = useState(false);
   const [ladeVersion, setLadeVersion] = useState(0); // zählt Aktualisierungen (für das Meteogramm)
-
-  // Ein-/Ausblenden der Karte pro Gerät merken (falls der Browser-Speicher verfügbar ist)
-  useEffect(() => {
-    // bewusst asynchron (nach dem ersten Rendern), damit Server- und Browser-HTML übereinstimmen
-    const t = setTimeout(() => {
-      try {
-        if (localStorage.getItem("vf_karte") === "1") setKarteOffen(true);
-      } catch {}
-    }, 0);
-    return () => clearTimeout(t);
-  }, []);
-  const karteUmschalten = () =>
-    setKarteOffen((v) => {
-      try {
-        localStorage.setItem("vf_karte", v ? "0" : "1");
-      } catch {}
-      return !v;
-    });
 
   useEffect(() => {
     ladeDashKonfig().then((k) => {
@@ -635,8 +621,17 @@ export default function FlugWetter() {
     </div>
   );
 
+  // Windkarte zuoberst: eigene Karte, unabhängig vom Modelldaten-Abruf
+  const kartenBereich = (
+    <div style={{ ...karte, padding: 10, marginBottom: 16 }}>
+      <WindKarte mess={mess} messGeladen={messGeladen} version={ladeVersion} />
+    </div>
+  );
+
   if (!daten) {
     return (
+      <>
+      {kartenBereich}
       <div style={{ ...karte, marginBottom: 24 }}>
         {kopf}
         {fehler ? (
@@ -648,6 +643,7 @@ export default function FlugWetter() {
           <p style={{ margin: 0, fontSize: 13, color: TEXT2 }}>Wird geladen…</p>
         )}
       </div>
+      </>
     );
   }
 
@@ -720,6 +716,8 @@ export default function FlugWetter() {
   const stufeSel = windStufe(sel.d.current.wind_speed_10m, sel.d.current.wind_gusts_10m, sel.d.current.precipitation);
 
   return (
+    <>
+    {kartenBereich}
     <div style={{ ...karte, marginBottom: 24 }}>
       {kopf}
 
@@ -734,13 +732,6 @@ export default function FlugWetter() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
         <div style={{ fontSize: 11, fontWeight: 700, color: TEXT2, letterSpacing: 0.6 }}>📡 DASHBOARD · MESSDATEN JETZT</div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-          <button
-            onClick={karteUmschalten}
-            aria-expanded={karteOffen}
-            style={{ border: `1px solid ${karteOffen ? BLAU : RAND}`, background: karteOffen ? BLAU : "#fff", color: karteOffen ? "#fff" : BLAU, borderRadius: 999, padding: "4px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
-          >
-            🗺 Karte {karteOffen ? "ausblenden" : "einblenden"}
-          </button>
           <button
             onClick={() => setAlleMess((v) => !v)}
             aria-expanded={alleMess}
@@ -769,9 +760,6 @@ export default function FlugWetter() {
           {messGeladen ? "Messwerte sind momentan nicht verfügbar." : "Messwerte werden geladen…"}
         </p>
       )}
-
-      {/* Karte: Wind und Druckunterschiede (ein-/ausblendbar) */}
-      {karteOffen && mess && <WindKarte mess={mess} />}
 
       {alleMess && (
       <>
@@ -995,5 +983,6 @@ export default function FlugWetter() {
         Messwerte: MeteoSchweiz (Open Government Data, CC BY) und Windline. Modell/Prognose: <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer" style={{ color: TEXT3 }}>Open-Meteo.com</a>. Farben und Schwellen sind grobe Faustregeln und ersetzen weder ein Wetterbriefing noch die eigene Beurteilung vor Ort.
       </div>
     </div>
+    </>
   );
 }

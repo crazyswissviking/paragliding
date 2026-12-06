@@ -265,13 +265,23 @@ function netzFeatures(stationen: Station[], ausser: Set<string>): GeoJSON.Featur
   return { type: "FeatureCollection", features };
 }
 
-export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
+type Props = {
+  mess: MesswerteAntwort | null; // null, solange die Messwerte noch laden
+  messGeladen?: boolean; // Abruf der Messwerte abgeschlossen (auch bei Fehler) – für den Ladebalken
+  version?: number; // zählt Aktualisierungen: Messnetz wird dann neu geladen
+};
+
+// Gewichte der Ladeschritte im Ladebalken (Summe 1)
+const GEWICHT = { karte: 0.2, mess: 0.2, netz: 0.45, kacheln: 0.15 };
+
+export default function WindKarte({ mess, messGeladen = false, version = 0 }: Props) {
+  const huelle = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const karte = useRef<MapLibreMap | null>(null);
   const stationen = useRef<{ m: Marker; ref: boolean }[]>([]);
   const druckMarker = useRef<{ m: Marker; gross: boolean }[]>([]);
   const netzDaten = useRef<GeoJSON.FeatureCollection>(LEERE_DATEN);
-  const [zeigeNetz, setZeigeNetz] = useState(false);
+  const [zeigeNetz, setZeigeNetz] = useState(true); // Messnetze sind standardmässig an und werden sofort vorgeladen
   const [netz, setNetz] = useState<MessnetzAntwort | null>(null);
   const [netzFehler, setNetzFehler] = useState("");
   const [ansicht, setAnsicht] = useState<Ansicht>("oberland");
@@ -287,6 +297,12 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
   const stilGeladen = useRef(false);
   const kachelFehler = useRef(0);
   const druckSichtbar = useRef(true);
+  const [kachelnFertig, setKachelnFertig] = useState(false); // Karte hat zum ersten Mal fertig gezeichnet
+  const [kriech, setKriech] = useState(0); // 0…1: sanft anwachsender Anteil, solange etwas noch lädt
+  const [balkenSichtbar, setBalkenSichtbar] = useState(true);
+  const [vollbild, setVollbild] = useState(false);
+  const nativVollbild = useRef(false);
+  const vollbildRef = useRef(false);
 
   // Karte anlegen
   useEffect(() => {
@@ -328,6 +344,7 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
         setZoomAktiv(true);
       };
       const aus = () => {
+        if (vollbildRef.current) return; // im Vollbild darf das Mausrad immer zoomen
         map.scrollZoom.disable();
         setZoomAktiv(false);
       };
@@ -424,8 +441,17 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
       });
       setBereit(true);
     });
+    // Erstes vollständiges Zeichnen (Kacheln geladen) → Ladebalken kann abschliessen
+    map.once("idle", () => setKachelnFertig(true));
+    // Kartengrösse folgt dem Container (Vollbild, Fenstergrösse)
+    let beobachter: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      beobachter = new ResizeObserver(() => map.resize());
+      beobachter.observe(box.current);
+    }
     karte.current = map;
     return () => {
+      beobachter?.disconnect();
       handlerEntfernen();
       setZoomAktiv(false);
       map.remove();
@@ -458,7 +484,7 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
   // Daten zeichnen
   useEffect(() => {
     const map = karte.current;
-    if (!bereit || !map) return;
+    if (!bereit || !map || !mess) return;
     stationen.current.forEach((x) => x.m.remove());
     druckMarker.current.forEach((x) => x.m.remove());
     stationen.current = [];
@@ -507,11 +533,10 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
     (map.getSource("druck") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
   }, [mess, bereit]);
 
-  // Messnetz-Daten holen, sobald die Ebene eingeschaltet ist (und bei jeder Aktualisierung)
+  // Messnetz-Daten sofort beim Start vorladen (auch wenn die Ebene ausgeschaltet ist) und bei jeder Aktualisierung erneuern
   useEffect(() => {
-    if (!zeigeNetz) return;
     let abgebrochen = false;
-    fetch("/api/messnetz")
+    fetch("/api/messnetz", typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? { signal: AbortSignal.timeout(25000) } : undefined)
       .then((r) => (r.ok ? (r.json() as Promise<MessnetzAntwort>) : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((d) => {
         if (abgebrochen) return;
@@ -524,13 +549,13 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
     return () => {
       abgebrochen = true;
     };
-  }, [zeigeNetz, mess]);
+  }, [version]);
 
   // Messnetz-Daten in die Kartenebene schreiben
   useEffect(() => {
     const map = karte.current;
     if (!bereit || !map) return;
-    const ref = new Set((mess.referenz ?? []).map((r) => r.id));
+    const ref = new Set((mess?.referenz ?? []).map((r) => r.id));
     netzDaten.current = zeigeNetz && netz ? netzFeatures(netz.stationen, ref) : LEERE_DATEN;
     (map.getSource("netz") as GeoJSONSource | undefined)?.setData(netzDaten.current);
   }, [netz, zeigeNetz, bereit, mess]);
@@ -539,11 +564,12 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
   useEffect(() => {
     const map = karte.current;
     if (!bereit || !map) return;
+    const netzAktiv = zeigeNetz && !!netz; // erst wenn die Messnetz-Daten da sind, ersetzen sie die Einzelmarker
     const sync = () => {
       const nah = map.getZoom() >= MIN_ZOOM_STATIONEN;
       stationen.current.forEach(({ m, ref }) => {
         // Ist das Messnetz an, ersetzt es die einzelnen MeteoSchweiz-/Windline-Marker (Referenzstationen bleiben)
-        m.getElement().style.display = zeigeWind && (ref || (nah && !zeigeNetz)) ? "" : "none";
+        m.getElement().style.display = zeigeWind && (ref || (nah && !netzAktiv)) ? "" : "none";
       });
       // Föhn/Bise (großräumig) nur bei weitem Ausschnitt, Haslital-Differenzen nur bei nahem Ausschnitt
       druckMarker.current.forEach(({ m, gross }) => {
@@ -559,16 +585,129 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
     return () => {
       map.off("zoom", sync);
     };
-  }, [zeigeWind, zeigeDruck, zeigeNetz, bereit, mess]);
+  }, [zeigeWind, zeigeDruck, zeigeNetz, netz, bereit, mess]);
+
+  // ── Ladebalken ──────────────────────────────────────────────────────────
+  const schritte = {
+    karte: bereit,
+    mess: !!mess || messGeladen,
+    netz: !!netz || !!netzFehler,
+    kacheln: kachelnFertig,
+  };
+  const alleFertig = schritte.karte && schritte.mess && schritte.netz && schritte.kacheln;
+  const fertigGewicht = (Object.keys(GEWICHT) as (keyof typeof GEWICHT)[]).reduce((a, k) => a + (schritte[k] ? GEWICHT[k] : 0), 0);
+  // Solange etwas lädt, wächst der Balken sanft weiter (höchstens 85 % des noch offenen Teils)
+  const prozent = alleFertig ? 100 : Math.min(97, Math.round((fertigGewicht + (1 - fertigGewicht) * 0.85 * kriech) * 100));
+
+  useEffect(() => {
+    if (alleFertig) return;
+    const t0 = Date.now();
+    const t = setInterval(() => {
+      const dauer = Date.now() - t0;
+      setKriech(1 - Math.exp(-dauer / 6000));
+      if (dauer > 20000) setKachelnFertig(true); // Sicherung: Balken bleibt nicht ewig stehen
+    }, 250);
+    return () => clearInterval(t);
+  }, [alleFertig]);
+
+  useEffect(() => {
+    if (!alleFertig) return;
+    const t = setTimeout(() => setBalkenSichtbar(false), 900);
+    return () => clearTimeout(t);
+  }, [alleFertig]);
+
+  // ── Vollbild ────────────────────────────────────────────────────────────
+  // Natives Vollbild (Desktop, Android, iPad); auf dem iPhone fehlt es für Elemente → dort füllt die Karte per CSS das ganze Fenster.
+  const vollbildEin = async () => {
+    const el = huelle.current;
+    if (!el) return;
+    vollbildRef.current = true;
+    setVollbild(true);
+    try {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen({ navigationUI: "hide" });
+        nativVollbild.current = true;
+      }
+    } catch {
+      nativVollbild.current = false; // Fenster-Vollbild per CSS bleibt aktiv
+    }
+  };
+  const vollbildAus = async () => {
+    vollbildRef.current = false;
+    setVollbild(false);
+    try {
+      if (nativVollbild.current && document.fullscreenElement) await document.exitFullscreen();
+    } catch {}
+    nativVollbild.current = false;
+  };
+
+  useEffect(() => {
+    // Esc im nativen Vollbild: Browser beendet es selbst → Zustand nachziehen
+    const bei = () => {
+      if (!document.fullscreenElement && nativVollbild.current) {
+        nativVollbild.current = false;
+        vollbildRef.current = false;
+        setVollbild(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", bei);
+    return () => document.removeEventListener("fullscreenchange", bei);
+  }, []);
+
+  useEffect(() => {
+    if (!vollbild) return;
+    // Pseudo-Vollbild: Esc beendet, Seite dahinter scrollt nicht
+    const taste = (e: KeyboardEvent) => {
+      if (e.key === "Escape") void vollbildAus();
+    };
+    document.addEventListener("keydown", taste);
+    const vorher = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", taste);
+      document.body.style.overflow = vorher;
+    };
+  }, [vollbild]);
+
+  // Gesten: im Vollbild zoomt das Mausrad direkt und ein Finger verschiebt die Karte
+  useEffect(() => {
+    const map = karte.current;
+    if (!bereit || !map) return;
+    if (vollbild) {
+      map.scrollZoom.enable();
+      map.cooperativeGestures?.disable();
+    } else {
+      if (beruehrung) map.cooperativeGestures?.enable();
+      else map.scrollZoom.disable();
+    }
+    const id = requestAnimationFrame(() => map.resize());
+    return () => cancelAnimationFrame(id);
+  }, [vollbild, bereit, beruehrung]);
 
   const knopf = (aktiv: boolean): React.CSSProperties => ({
     border: `1px solid ${aktiv ? BLAU : RAND}`, background: aktiv ? BLAU : "#fff", color: aktiv ? "#fff" : BLAU,
     borderRadius: 999, padding: "3px 11px", fontSize: 12, fontWeight: 700, cursor: "pointer",
   });
 
+  const hGross = !vollbild;
+  const huelleStil: React.CSSProperties = vollbild
+    ? { position: "fixed", inset: 0, zIndex: 2147483000, background: "#f4f9ff", padding: 10, display: "flex", flexDirection: "column", width: "100%", height: "100%", boxSizing: "border-box" }
+    : { marginBottom: 16 };
+
   return (
-    <div style={{ marginBottom: 16 }}>
+    <div ref={huelle} style={huelleStil} className="wk-huelle">
       <style>{STIL}</style>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: TEXT2, letterSpacing: 0.6 }}>🗺 WINDKARTE · ALLE MESSNETZE</div>
+        <button
+          onClick={() => void (vollbild ? vollbildAus() : vollbildEin())}
+          aria-pressed={vollbild}
+          style={{ ...knopf(vollbild), padding: "4px 12px" }}
+          title={vollbild ? "Vollbild beenden (Esc)" : "Karte im Vollbild anzeigen"}
+        >
+          {vollbild ? "✕ Vollbild beenden" : "⛶ Vollbild"}
+        </button>
+      </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8, alignItems: "center" }}>
         {(Object.keys(ANSICHTEN) as Ansicht[]).map((a) => (
           <button key={a} onClick={() => setAnsicht(a)} style={knopf(ansicht === a)} aria-pressed={ansicht === a}>
@@ -579,8 +718,7 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
         <button onClick={() => setZeigeWind((v) => !v)} style={knopf(zeigeWind)} aria-pressed={zeigeWind}>💨 Wind</button>
         <button onClick={() => setZeigeDruck((v) => !v)} style={knopf(zeigeDruck)} aria-pressed={zeigeDruck}>🧭 Druckunterschiede</button>
         <button onClick={() => setZeigeNetz((v) => !v)} style={knopf(zeigeNetz)} aria-pressed={zeigeNetz} title="Alle Schweizer Messnetze: Wind, Temperatur, QFE/QNH/QFF">🌐 Alle Messnetze</button>
-      </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8, alignItems: "center" }}>
+        <span style={{ width: 8 }} />
         <span style={{ fontSize: 11, color: TEXT2, fontWeight: 700 }}>Basiskarte:</span>
         {(Object.keys(BASIS_NAMEN) as Basis[]).map((b) => (
           <button key={b} onClick={() => setBasis(b)} style={knopf(basis === b)} aria-pressed={basis === b}>
@@ -589,11 +727,50 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
         ))}
       </div>
       {basisHinweis && <div style={{ fontSize: 11, color: ORANGE, marginBottom: 6 }}>{basisHinweis}</div>}
-      <div style={{ position: "relative", zIndex: 0, isolation: "isolate", borderRadius: 14, overflow: "hidden", border: `1px solid ${zoomAktiv ? BLAU : RAND}` }} className="wk-karte">
-        <div ref={box} style={{ height: 380, width: "100%", background: "#e8eef5" }} role="application" aria-label="Karte mit Wind und Druckunterschieden" />
-        {!beruehrung && (
+      <div
+        style={{
+          position: "relative", zIndex: 0, isolation: "isolate", borderRadius: 14, overflow: "hidden", border: `1px solid ${zoomAktiv ? BLAU : RAND}`,
+          ...(vollbild ? { flex: 1, minHeight: 0 } : {}),
+        }}
+        className="wk-karte"
+      >
+        <div
+          ref={box}
+          style={hGross ? { height: 380, width: "100%", background: "#e8eef5" } : { position: "absolute", inset: 0, background: "#e8eef5" }}
+          role="application"
+          aria-label="Karte mit Wind und Druckunterschieden"
+        />
+        {!beruehrung && !vollbild && (
           <div style={{ position: "absolute", left: 8, bottom: 8, zIndex: 2, pointerEvents: "none", background: "rgba(255,255,255,0.9)", borderRadius: 999, padding: "2px 10px", fontSize: 10, color: TEXT2 }}>
             {zoomAktiv ? "🖱 Mausrad zoomt die Karte" : "🖱 Klicken, dann zoomt das Mausrad"}
+          </div>
+        )}
+        {balkenSichtbar && (
+          <div
+            role="progressbar"
+            aria-label="Karte und Messnetze werden geladen"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={prozent}
+            style={{
+              position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", zIndex: 5, width: "min(86%, 340px)", boxSizing: "border-box",
+              background: "rgba(255,255,255,0.96)", border: `1px solid ${RAND}`, borderRadius: 14, padding: "10px 14px", boxShadow: "0 4px 18px rgba(58,110,165,0.18)",
+              opacity: alleFertig ? 0 : 1, transition: "opacity 0.7s ease", pointerEvents: "none",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 800, color: TEXT, marginBottom: 6 }}>
+              <span>{alleFertig ? "Fertig" : "Karte und Messnetze werden geladen …"}</span>
+              <span>{prozent} %</span>
+            </div>
+            <div style={{ height: 8, borderRadius: 999, background: "#e3edf8", overflow: "hidden" }}>
+              <div style={{ height: "100%", width: `${prozent}%`, background: BLAU, borderRadius: 999, transition: "width 0.4s ease" }} />
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", marginTop: 7, fontSize: 11, color: TEXT2 }}>
+              <span>{schritte.karte ? "✓" : "…"} Basiskarte</span>
+              <span>{schritte.mess ? "✓" : "…"} Messwerte</span>
+              <span>{schritte.netz ? (netzFehler ? "⚠" : "✓") : "…"} Messnetze</span>
+              <span>{schritte.kacheln ? "✓" : "…"} Kacheln</span>
+            </div>
           </div>
         )}
       </div>
@@ -606,6 +783,7 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
               : `${netz.stationen.length} Stationen: ${netz.netze.map((n) => `${NETZ_NAMEN[n.netz as keyof typeof NETZ_NAMEN] ?? n.netz} ${n.ok ? n.anzahl : "nicht erreichbar"}`).join(", ")}.`}
         </div>
       )}
+      {!vollbild && (
       <div style={{ fontSize: 10, color: TEXT3, lineHeight: 1.5, marginTop: 6 }}>
         Pfeil = Windrichtung (wohin der Wind weht), Zahl = Wind/Böen in km/h; grün ≤ 15, gelb 15–25, rot &gt; 25 km/h, grau = Messung älter als 1 Std.
         Gestrichelte Linien = Druckunterschied in hPa, der Pfeil zeigt vom hohen zum tiefen Druck (Föhn: Lugano − Zürich, Bise: Güttingen − Genf).
@@ -620,6 +798,7 @@ export default function WindKarte({ mess }: { mess: MesswerteAntwort }) {
           </>
         )}
       </div>
+      )}
     </div>
   );
 }
