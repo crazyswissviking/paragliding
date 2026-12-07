@@ -1,5 +1,4 @@
 // Holt ein Webcam-Standbild, verkleinert es und berechnet die Kennzahlen. Das Bild selbst wird nirgends gespeichert.
-import sharp from "sharp";
 import { analysiereRGBA } from "./bild";
 import type { Kamera, KameraErgebnis } from "./typen";
 
@@ -29,6 +28,7 @@ export async function analysiereKamera(k: Kamera, jetztMs: number, holer: BildHo
     if (r.status < 200 || r.status >= 300) return { ...basis, ...leer, ok: false, fehler: `HTTP ${r.status}` };
     if (!/^image\//i.test(r.typ)) return { ...basis, ...leer, ok: false, fehler: "kein Bild" };
     // Erst auf 960 Pixel Breite verkleinern (schnell, auch bei grossen Bildern), dann Kennzahlen berechnen
+    const sharp = (await import("sharp")).default; // erst bei Bedarf laden: fehlt sharp, scheitert nur die Bildanalyse, nicht die ganze Route
     const { data, info } = await sharp(r.daten, { failOn: "none", limitInputPixels: 60_000_000 })
       .rotate()
       .resize({ width: 960, withoutEnlargement: true })
