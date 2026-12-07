@@ -28,4 +28,9 @@ export const KAMERAS: Kamera[] = [
   { id: "bussalp", name: "Bussalp (Grindelwald)", regionen: ["grindelwald"], hoehe: 1800, url: "https://storage2.roundshot.com/53a0446509fab0.00534517/bussalp-1920x1080.jpg", seite: S + "webcam-bussalp-grindelwald", quelle: "Roundshot" },
   { id: "eiger-express", name: "Eiger Express (Grindelwald)", regionen: ["grindelwald"], hoehe: 950, url: "https://storage2.roundshot.com/5df0edf6b4e0b3.73492331/eiger-express-1920x1080.jpg", seite: S + "webcam-eiger-express", quelle: "Roundshot" },
   { id: "eigergletscher", name: "Eigergletscher", regionen: ["grindelwald"], hoehe: 2320, url: "https://storage2.roundshot.com/5aec2275b5dad4.34391000/eigergletscher-1920x1080.jpg", seite: S + "webcam-eigergletscher", quelle: "Roundshot" },
+  { id: "niederhorn", name: "Niederhorn (Beatenberg)", regionen: ["thun", "interlaken"], hoehe: 1950, url: "https://storage2.roundshot.com/5a902bcdd01f11.04145516/niederhorn-1920x1080.jpg", seite: S + "webcam-niederhorn-beatenberg", quelle: "Roundshot" },
+  { id: "heiligenschwendi", name: "Heiligenschwendi (Reha Zentrum)", regionen: ["thun"], hoehe: 1125, url: "https://rehabern.roundshot.com/structure.json", struktur: "https://rehabern.roundshot.com/structure.json", seite: "https://rehabern.roundshot.com/", quelle: "Roundshot" },
+  { id: "axalp", name: "Axalp (Windegg)", regionen: ["interlaken"], hoehe: 1500, url: "https://storage.roundshot.com/5f8ed3efe2a147.60061295/axalp-windegg-1920x1080.jpg", seite: S + "webcam-axalp-windegg", quelle: "Roundshot" },
+  { id: "faulensee", name: "Faulensee", regionen: ["thun"], hoehe: 560, url: "https://www.prowebcam.ch/webcam/faulensee/current/1200.jpg", seite: S + "webcam-faulensee", quelle: "prowebcam.ch" },
+  { id: "sigriswil", name: "Schwanden ob Sigriswil", regionen: ["thun"], hoehe: 1050, url: "https://www.sternwarte-planetarium.ch/webcam/current.jpg", seite: S + "webcam-schwanden-ob-sigriswil", quelle: "sternwarte-planetarium.ch" },
 ];

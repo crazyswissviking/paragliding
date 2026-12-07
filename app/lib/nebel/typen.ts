@@ -10,6 +10,7 @@ export type Kamera = {
   regionen: RegionId[];
   hoehe: number; // m ü. M. (gerundet/geschätzt)
   url: string; // direktes Standbild
+  struktur?: string; // Roundshot: structure.json der Kamera (die Bildadresse wird daraus bestimmt)
   seite: string; // Webseite der Kamera (Link für Menschen)
   quelle: string; // Betreiber/Anbieter
 };
