@@ -10,6 +10,8 @@ import type { DruckDiff, MesswerteAntwort, Messung } from "../lib/messwerte";
 import { BISE_OST, BISE_WEST, FOEHN_NORD, FOEHN_SUED, KARTEN_STATIONEN } from "../lib/messwerte";
 import { NETZ_NAMEN } from "../lib/messnetz/typen";
 import type { MessnetzAntwort, Station } from "../lib/messnetz/typen";
+import type { NebelAntwort } from "../lib/nebel/typen";
+import { AMPEL_FARBE, AMPEL_PUNKT, LEERE_ZONEN, zonenFeatures, type KartenZeit } from "../lib/nebel/darstellung";
 
 const TEXT = "#1f3a5a";
 const TEXT2 = "#5b7491";
@@ -269,18 +271,22 @@ type Props = {
   mess: MesswerteAntwort | null; // null, solange die Messwerte noch laden
   messGeladen?: boolean; // Abruf der Messwerte abgeschlossen (auch bei Fehler) – für den Ladebalken
   version?: number; // zählt Aktualisierungen: Messnetz wird dann neu geladen
+  nebel?: NebelAntwort | null; // Nebel-Vorschau: Ampelzonen je Region (optional)
 };
 
 // Gewichte der Ladeschritte im Ladebalken (Summe 1)
 const GEWICHT = { karte: 0.2, mess: 0.2, netz: 0.45, kacheln: 0.15 };
 
-export default function WindKarte({ mess, messGeladen = false, version = 0 }: Props) {
+export default function WindKarte({ mess, messGeladen = false, version = 0, nebel = null }: Props) {
   const huelle = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const karte = useRef<MapLibreMap | null>(null);
   const stationen = useRef<{ m: Marker; ref: boolean }[]>([]);
   const druckMarker = useRef<{ m: Marker; gross: boolean }[]>([]);
   const netzDaten = useRef<GeoJSON.FeatureCollection>(LEERE_DATEN);
+  const zonenDaten = useRef<GeoJSON.FeatureCollection>(LEERE_ZONEN);
+  const [zeigeNebel, setZeigeNebel] = useState(true);
+  const [nebelZeit, setNebelZeit] = useState<KartenZeit>("jetzt");
   const [zeigeNetz, setZeigeNetz] = useState(true); // Messnetze sind standardmässig an und werden sofort vorgeladen
   const [netz, setNetz] = useState<MessnetzAntwort | null>(null);
   const [netzFehler, setNetzFehler] = useState("");
@@ -414,6 +420,15 @@ export default function WindKarte({ mess, messGeladen = false, version = 0 }: Pr
       for (const id of ["druck-gross", "druck-gross-hit", "druck-lokal", "druck-lokal-hit"]) {
         map.setLayoutProperty(id, "visibility", druckSichtbar.current ? "visible" : "none");
       }
+      // Nebel-Ampelzonen (unter den Messnetz-Ebenen)
+      if (!map.getSource("nebel")) map.addSource("nebel", { type: "geojson", data: zonenDaten.current });
+      map.addLayer({ id: "nebel-flaeche", type: "fill", source: "nebel", paint: { "fill-color": ["get", "farbe"], "fill-opacity": 0.26 } });
+      map.addLayer({ id: "nebel-rand", type: "line", source: "nebel", paint: { "line-color": ["get", "farbe"], "line-width": 2.5, "line-opacity": 0.9 } });
+      map.addLayer({
+        id: "nebel-text", type: "symbol", source: "nebel",
+        layout: { "text-field": ["get", "beschriftung"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-allow-overlap": false },
+        paint: { "text-color": TEXT, "text-halo-color": "#fff", "text-halo-width": 1.8 },
+      });
       // Messnetz-Ebenen (nach jedem Stilwechsel neu anlegen)
       if (!map.getSource("netz")) map.addSource("netz", { type: "geojson", data: netzDaten.current });
       if (!map.hasImage("netz-pfeil")) {
@@ -550,6 +565,14 @@ export default function WindKarte({ mess, messGeladen = false, version = 0 }: Pr
       abgebrochen = true;
     };
   }, [version]);
+
+  // Nebel-Ampelzonen in die Kartenebene schreiben
+  useEffect(() => {
+    const map = karte.current;
+    if (!bereit || !map) return;
+    zonenDaten.current = zeigeNebel && nebel ? zonenFeatures(nebel.regionen, nebelZeit) : LEERE_ZONEN;
+    (map.getSource("nebel") as GeoJSONSource | undefined)?.setData(zonenDaten.current);
+  }, [nebel, zeigeNebel, nebelZeit, bereit]);
 
   // Messnetz-Daten in die Kartenebene schreiben
   useEffect(() => {
@@ -718,6 +741,17 @@ export default function WindKarte({ mess, messGeladen = false, version = 0 }: Pr
         <button onClick={() => setZeigeWind((v) => !v)} style={knopf(zeigeWind)} aria-pressed={zeigeWind}>💨 Wind</button>
         <button onClick={() => setZeigeDruck((v) => !v)} style={knopf(zeigeDruck)} aria-pressed={zeigeDruck}>🧭 Druckunterschiede</button>
         <button onClick={() => setZeigeNetz((v) => !v)} style={knopf(zeigeNetz)} aria-pressed={zeigeNetz} title="Alle Schweizer Messnetze: Wind, Temperatur, QFE/QNH/QFF">🌐 Alle Messnetze</button>
+        {nebel && (
+          <>
+            <button onClick={() => setZeigeNebel((v) => !v)} style={knopf(zeigeNebel)} aria-pressed={zeigeNebel} title="Nebel-Ampel je Region (Webcams, Stationen, Modell)">🌫 Nebel-Ampel</button>
+            {zeigeNebel && (
+              <>
+                <button onClick={() => setNebelZeit("jetzt")} style={knopf(nebelZeit === "jetzt")} aria-pressed={nebelZeit === "jetzt"}>Jetzt</button>
+                <button onClick={() => setNebelZeit("morgen")} style={knopf(nebelZeit === "morgen")} aria-pressed={nebelZeit === "morgen"} title="Schlimmster Wert von Nacht und Morgen">Nacht/Morgen</button>
+              </>
+            )}
+          </>
+        )}
         <span style={{ width: 8 }} />
         <span style={{ fontSize: 11, color: TEXT2, fontWeight: 700 }}>Basiskarte:</span>
         {(Object.keys(BASIS_NAMEN) as Basis[]).map((b) => (
@@ -774,6 +808,19 @@ export default function WindKarte({ mess, messGeladen = false, version = 0 }: Pr
           </div>
         )}
       </div>
+      {nebel && zeigeNebel && (
+        <div style={{ fontSize: 11, color: TEXT2, margin: "6px 0 0", display: "flex", flexWrap: "wrap", gap: 10 }}>
+          {nebel.regionen.map((r) => {
+            const a = nebelZeit === "jetzt" ? r.ampelJetzt : r.ampelMorgen;
+            return (
+              <span key={r.id} style={{ color: AMPEL_FARBE[a], fontWeight: 700 }}>
+                {AMPEL_PUNKT[a]} {r.name}
+              </span>
+            );
+          })}
+          <span style={{ color: TEXT3 }}>· Nebel-Ampel: Details unten bei «Nebel-Vorschau»</span>
+        </div>
+      )}
       {zeigeNetz && (
         <div style={{ fontSize: 11, color: netzFehler ? ORANGE : TEXT2, margin: "6px 0 0", lineHeight: 1.5 }}>
           {netzFehler

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Meteogramm from "./Meteogramm";
 import FoehnBise from "./FoehnBise";
+import NebelVorschau from "./NebelVorschau";
+import type { NebelAntwort } from "../lib/nebel/typen";
 import type { DruckDiff, MesswerteAntwort, Messung } from "../lib/messwerte";
 import { foehnStatus, biseStatus, vorzeichen } from "../lib/foehn";
 import { DruckUhr, bogen, polar } from "./Uhren";
@@ -419,6 +421,16 @@ function Chip({ text, farbe }: { text: string; farbe: string }) {
 }
 
 // ── Messwerte (MeteoSchweiz) ──────────────────────────────────────────────
+async function ladeNebel(): Promise<NebelAntwort | null> {
+  try {
+    const res = await fetch("/api/nebel", { signal: AbortSignal.timeout(55000) });
+    if (!res.ok) return null;
+    return (await res.json()) as NebelAntwort;
+  } catch {
+    return null;
+  }
+}
+
 async function ladeMess(): Promise<MesswerteAntwort | null> {
   try {
     const res = await fetch("/api/messwerte");
@@ -551,6 +563,9 @@ export default function FlugWetter() {
   const [messGeladen, setMessGeladen] = useState(false);
   const [dashKeys, setDashKeys] = useState<string[]>(DASH_STANDARD);
   const [alleMess, setAlleMess] = useState(false);
+  const [nebel, setNebel] = useState<NebelAntwort | null>(null);
+  const [nebelLaedt, setNebelLaedt] = useState(true);
+  const [nebelFehler, setNebelFehler] = useState(false);
   const [ladeVersion, setLadeVersion] = useState(0); // zählt Aktualisierungen (für das Meteogramm)
 
   useEffect(() => {
@@ -573,6 +588,16 @@ export default function FlugWetter() {
     ladeMess().then((m) => {
       if (m) setMess(m);
       setMessGeladen(true);
+    });
+    // Nebel-Vorschau braucht länger (Webcams) und blockiert nichts anderes
+    ladeNebel().then((n) => {
+      if (n) {
+        setNebel(n);
+        setNebelFehler(false);
+      } else {
+        setNebelFehler(true);
+      }
+      setNebelLaedt(false);
     });
     setLaden(false);
   }, []);
@@ -624,7 +649,13 @@ export default function FlugWetter() {
   // Windkarte zuoberst: eigene Karte, unabhängig vom Modelldaten-Abruf
   const kartenBereich = (
     <div style={{ ...karte, padding: 10, marginBottom: 16 }}>
-      <WindKarte mess={mess} messGeladen={messGeladen} version={ladeVersion} />
+      <WindKarte mess={mess} messGeladen={messGeladen} version={ladeVersion} nebel={nebel} />
+    </div>
+  );
+
+  const nebelBereich = (
+    <div style={{ ...karte, marginBottom: 16 }}>
+      <NebelVorschau nebel={nebel} laedt={nebelLaedt} fehler={nebelFehler} />
     </div>
   );
 
@@ -632,6 +663,7 @@ export default function FlugWetter() {
     return (
       <>
       {kartenBereich}
+      {nebelBereich}
       <div style={{ ...karte, marginBottom: 24 }}>
         {kopf}
         {fehler ? (
@@ -718,6 +750,7 @@ export default function FlugWetter() {
   return (
     <>
     {kartenBereich}
+    {nebelBereich}
     <div style={{ ...karte, marginBottom: 24 }}>
       {kopf}
 
