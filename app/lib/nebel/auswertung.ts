@@ -104,7 +104,7 @@ export function aufloesung(stunden: ModellStunde[]): string | null {
 const kameraHoehen = new Map(KAMERAS.map((k) => [k.id, k]));
 
 export function kameraBeleg(k: KameraErgebnis): Beleg {
-  const basis = { typ: "kamera" as const, name: k.name, hoehe: k.hoehe, link: k.seite, himmel: k.himmel };
+  const basis = { typ: "kamera" as const, name: k.name, hoehe: k.hoehe, link: k.seite, himmel: k.himmel, lat: k.lat, lng: k.lng };
   if (!k.ok || !k.klasse) return { ...basis, urteil: "keine", text: k.fehler ? `Bild nicht abrufbar (${k.fehler})` : "kein Bild" };
   const m: Record<string, [Urteil, string]> = {
     im_nebel: ["nebel", "Kamera steckt im Nebel/in der Wolke"],
@@ -133,7 +133,7 @@ export function stationBeleg(s: Station): Beleg | null {
     urteil = "dunst";
     text = `${s.feuchte.toFixed(0)} % Feuchte, ${s.temp.toFixed(1)} °C → feucht`;
   }
-  return { typ: "station", name: s.name, hoehe: Math.round(s.hoehe), urteil, text };
+  return { typ: "station", name: s.name, hoehe: Math.round(s.hoehe), urteil, text, lat: s.lat, lng: s.lng };
 }
 
 const FRISCH_MS = 90 * 60 * 1000;

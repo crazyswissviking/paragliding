@@ -45,7 +45,7 @@ export async function bildAdresse(k: Kamera, holer: BildHolerFn, signal: AbortSi
 export const MAX_ALTER_MIN = 180;
 
 export async function analysiereKamera(k: Kamera, jetztMs: number, holer: BildHolerFn = standardBildHoler): Promise<KameraErgebnis> {
-  const basis = { id: k.id, name: k.name, hoehe: k.hoehe, seite: k.seite, quelle: k.quelle };
+  const basis = { id: k.id, name: k.name, hoehe: k.hoehe, lat: k.lat, lng: k.lng, seite: k.seite, quelle: k.quelle };
   const leer = { klasse: null, himmel: null, sicherheit: 0, grund: "", merkmale: null, bildAlterMin: null };
   const abbruch = new AbortController();
   const timer = setTimeout(() => abbruch.abort(), ZEITLIMIT_MS);
@@ -91,7 +91,7 @@ export async function analysiereAlle(kameras: Kamera[], jetztMs: number, holer: 
       const k = kameras[i];
       // Reicht die Zeit nicht mehr, wird der Rest übersprungen, damit die Antwort nicht ins Zeitlimit der Funktion läuft
       ergebnis[i] = Date.now() > ende
-        ? { id: k.id, name: k.name, hoehe: k.hoehe, seite: k.seite, quelle: k.quelle, ok: false, fehler: "übersprungen (Zeitbudget)", klasse: null, himmel: null, sicherheit: 0, grund: "", merkmale: null, bildAlterMin: null }
+        ? { id: k.id, name: k.name, hoehe: k.hoehe, lat: k.lat, lng: k.lng, seite: k.seite, quelle: k.quelle, ok: false, fehler: "übersprungen (Zeitbudget)", klasse: null, himmel: null, sicherheit: 0, grund: "", merkmale: null, bildAlterMin: null }
         : await analysiereKamera(k, jetztMs, holer);
     }
   });
