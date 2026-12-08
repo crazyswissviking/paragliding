@@ -10,8 +10,6 @@ export type Kamera = {
   name: string;
   regionen: RegionId[];
   hoehe: number; // m ü. M. (gerundet/geschätzt)
-  lat: number; // ungefähre Lage (±1 km), für die Nebelkarte
-  lng: number;
   url: string; // direktes Standbild
   struktur?: string; // Roundshot: structure.json der Kamera (die Bildadresse wird daraus bestimmt)
   seite: string; // Webseite der Kamera (Link für Menschen)
@@ -22,8 +20,6 @@ export type KameraErgebnis = {
   id: string;
   name: string;
   hoehe: number;
-  lat: number;
-  lng: number;
   seite: string;
   quelle: string;
   ok: boolean;
@@ -46,8 +42,6 @@ export type Beleg = {
   text: string;
   link?: string;
   himmel?: Himmel | null; // nur Kameras
-  lat?: number; // Lage für die Nebelkarte
-  lng?: number;
 };
 
 export type Zeitfenster = {

@@ -1,14 +1,8 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useState } from "react";
-import { AMPEL_FARBE, AMPEL_HINTERGRUND, AMPEL_PUNKT, AMPEL_WORT, HIMMEL_ICON, HIMMEL_REGION_ICON, HIMMEL_REGION_WORT, HIMMEL_WORT, PROGNOSE_WORT, URTEIL_FARBE, URTEIL_WORT } from "../lib/nebel/darstellung";
-import type { Ampel, Beleg, NebelAntwort, RegionErgebnis, Zeitfenster } from "../lib/nebel/typen";
-
-const NebelKarte = dynamic(() => import("./NebelKarte"), {
-  ssr: false,
-  loading: () => <div style={{ height: 440, display: "grid", placeItems: "center", color: "#5b7491", fontSize: 12, background: "#e9eef4", borderRadius: 12 }}>Nebelkarte wird geladen …</div>,
-});
+import { AMPEL_FARBE, AMPEL_HINTERGRUND, AMPEL_PUNKT, AMPEL_WORT, HIMMEL_ICON, HIMMEL_REGION_ICON, HIMMEL_REGION_WORT, HIMMEL_WORT, PROGNOSE_WORT } from "../lib/nebel/darstellung";
+import type { Ampel, Beleg, NebelAntwort, RegionErgebnis, Urteil, Zeitfenster } from "../lib/nebel/typen";
 
 // ── Nebel-Vorschau ────────────────────────────────────────────────────────
 // Webcams, Messstationen, Payerne-Sondierung, MeteoSchweiz-Text und Modell → Nebellage je Region.
@@ -20,6 +14,8 @@ const TEXT3 = "#8aa0b8";
 const RAND = "#cfe0f2";
 const BLAU = "#3a6ea5";
 
+const URTEIL_FARBE: Record<Urteil, string> = { nebel: "#6b7d92", ueber: "#3a6ea5", frei: "#2e9e5b", decke: "#8a6bb0", dunst: "#c9a227", keine: "#b8c4d2" };
+const URTEIL_WORT: Record<Urteil, string> = { nebel: "im Nebel", ueber: "über Nebelmeer", frei: "frei", decke: "unter Decke", dunst: "dunstig", keine: "keine Aussage" };
 
 const zeitLokal = (iso: string) => new Date(iso).toLocaleString("de-CH", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Zurich" });
 const m50 = (h: number) => `${Math.round(h / 50) * 50} m`;
@@ -226,9 +222,6 @@ export default function NebelVorschau({ nebel, laedt = false, fehler = false }: 
             </button>
           );
         })}
-      </div>
-      <div style={{ marginBottom: 14 }}>
-        <NebelKarte nebel={nebel} fokus={r.id} />
       </div>
       <Detail r={r} />
       <div style={{ marginTop: 12, display: "grid", gap: 4 }}>
