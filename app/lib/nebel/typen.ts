@@ -1,5 +1,6 @@
 // Datenmodell der Nebel-Vorschau
-import type { Merkmale, Sichtklasse } from "./bild";
+import type { Himmel, Merkmale, Sichtklasse } from "./bild";
+export type { Himmel };
 
 export type RegionId = "thun" | "interlaken" | "simmental" | "lauterbrunnental" | "grindelwald";
 export type Ampel = "gruen" | "gelb" | "orange" | "rot" | "unbekannt";
@@ -24,6 +25,7 @@ export type KameraErgebnis = {
   ok: boolean;
   fehler?: string;
   klasse: Sichtklasse | null;
+  himmel: Himmel | null; // Himmel im oberen Bilddrittel
   sicherheit: number;
   grund: string;
   merkmale: Merkmale | null;
@@ -39,6 +41,7 @@ export type Beleg = {
   urteil: Urteil;
   text: string;
   link?: string;
+  himmel?: Himmel | null; // nur Kameras
 };
 
 export type Zeitfenster = {
@@ -47,6 +50,13 @@ export type Zeitfenster = {
   nebelStunden: number; // Stunden mit Nebelgefahr im Fenster
   stunden: number; // Stunden im Fenster
   beginn: string | null; // erste Nebelstunde (Ortszeit, HH:MM)
+  text: string;
+};
+
+export type HimmelUrteil = {
+  klasse: "blau" | "teils" | "bedeckt" | "gemischt" | "unklar";
+  ueberNebel: boolean; // Aussage bezieht sich auf Kameras oberhalb der Nebelgrenze
+  anzahl: number; // ausgewertete Kameras
   text: string;
 };
 
@@ -65,6 +75,7 @@ export type RegionErgebnis = {
     obergrenze: { von: number | null; bis: number | null } | null;
     text: string;
   };
+  himmel: HimmelUrteil;
   belege: Beleg[];
   nacht: Zeitfenster | null;
   morgen: Zeitfenster | null;

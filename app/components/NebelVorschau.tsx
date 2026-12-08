@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AMPEL_FARBE, AMPEL_HINTERGRUND, AMPEL_PUNKT, AMPEL_WORT, PROGNOSE_WORT } from "../lib/nebel/darstellung";
+import { AMPEL_FARBE, AMPEL_HINTERGRUND, AMPEL_PUNKT, AMPEL_WORT, HIMMEL_ICON, HIMMEL_REGION_ICON, HIMMEL_REGION_WORT, HIMMEL_WORT, PROGNOSE_WORT } from "../lib/nebel/darstellung";
 import type { Ampel, Beleg, NebelAntwort, RegionErgebnis, Urteil, Zeitfenster } from "../lib/nebel/typen";
 
 // ── Nebel-Vorschau ────────────────────────────────────────────────────────
@@ -74,7 +74,7 @@ function Hoehenschnitt({ r }: { r: RegionErgebnis }) {
           {b.typ === "station" && <rect x={x0 + 10.5} y={y(b.hoehe) - 2.5} width={5} height={5} fill={URTEIL_FARBE[b.urteil]} stroke="#fff" strokeWidth={1} />}
           <line x1={x0 + 18} x2={x0 + 34} y1={y(b.hoehe)} y2={ys[i]} stroke={RAND} />
           <text x={x0 + 37} y={ys[i] + 3} fontSize={9} fill={TEXT2}>
-            {b.name.length > 24 ? `${b.name.slice(0, 23)}…` : b.name} · {URTEIL_WORT[b.urteil]}
+            {b.himmel && b.himmel !== "unklar" && b.himmel !== "dunkel" ? `${HIMMEL_ICON[b.himmel]} ` : ""}{b.name.length > 24 ? `${b.name.slice(0, 23)}…` : b.name} · {URTEIL_WORT[b.urteil]}
           </text>
         </g>
       ))}
@@ -110,6 +110,10 @@ function Detail({ r }: { r: RegionErgebnis }) {
             {r.jetzt.text}
             {og && r.jetzt.klasse !== "frei" && <> Geschätzte Obergrenze: <strong style={{ color: TEXT }}>{og}</strong>.</>}
           </div>
+          <div style={{ marginTop: 6, fontSize: 12, color: TEXT, display: "flex", gap: 6, alignItems: "flex-start" }}>
+            <span aria-hidden style={{ fontSize: 16, lineHeight: 1.2 }}>{HIMMEL_REGION_ICON[r.himmel.klasse]}</span>
+            <span><strong>Himmel:</strong> {r.himmel.text}</span>
+          </div>
           <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: 12, color: TEXT, lineHeight: 1.55 }}>
             {r.flug.map((s, i) => (
               <li key={i} style={i === r.flug.length - 1 ? { color: TEXT3, fontSize: 11 } : undefined}>{s}</li>
@@ -142,6 +146,7 @@ function Detail({ r }: { r: RegionErgebnis }) {
                 <th style={{ padding: "3px 6px" }}>Name</th>
                 <th style={{ padding: "3px 6px" }}>Höhe</th>
                 <th style={{ padding: "3px 6px" }}>Urteil</th>
+                <th style={{ padding: "3px 6px" }}>Himmel</th>
                 <th style={{ padding: "3px 6px" }}>Hinweis</th>
               </tr>
             </thead>
@@ -160,6 +165,7 @@ function Detail({ r }: { r: RegionErgebnis }) {
                   <td style={{ padding: "3px 6px", whiteSpace: "nowrap" }}>
                     <span style={{ color: URTEIL_FARBE[b.urteil], fontWeight: 700 }}>● {URTEIL_WORT[b.urteil]}</span>
                   </td>
+                  <td style={{ padding: "3px 6px", whiteSpace: "nowrap" }}>{b.himmel ? `${HIMMEL_ICON[b.himmel]} ${HIMMEL_WORT[b.himmel]}` : "–"}</td>
                   <td style={{ padding: "3px 6px", color: TEXT2 }}>{b.text}</td>
                 </tr>
               ))}
@@ -211,6 +217,7 @@ export default function NebelVorschau({ nebel, laedt = false, fehler = false }: 
             >
               <div style={{ fontSize: 13, fontWeight: 800 }}>{x.name}</div>
               <div style={{ fontSize: 11, marginTop: 3 }}>Jetzt: {AMPEL_PUNKT[x.ampelJetzt]} <span style={{ color: AMPEL_FARBE[x.ampelJetzt], fontWeight: 700 }}>{AMPEL_WORT[x.ampelJetzt]}</span></div>
+              <div style={{ fontSize: 11 }}>Himmel: {HIMMEL_REGION_ICON[x.himmel.klasse]} <span style={{ fontWeight: 700 }}>{HIMMEL_REGION_WORT[x.himmel.klasse]}{x.himmel.ueberNebel ? " über Nebel" : ""}</span></div>
               <div style={{ fontSize: 11 }}>Nacht/Morgen: {AMPEL_PUNKT[x.ampelMorgen]} <span style={{ color: AMPEL_FARBE[x.ampelMorgen], fontWeight: 700 }}>{PROGNOSE_WORT[x.ampelMorgen]}</span></div>
             </button>
           );
@@ -227,7 +234,7 @@ export default function NebelVorschau({ nebel, laedt = false, fehler = false }: 
           <div key={i} style={{ fontSize: 10, color: TEXT3, lineHeight: 1.5 }}>{h}</div>
         ))}
         <div style={{ fontSize: 10, color: TEXT3, lineHeight: 1.5 }}>
-          Ampel «Jetzt»: 🟢 kein Nebel · 🟡 Hochnebel/Dunst · 🟠 Nebel im Tal, Startplätze darüber (Landeplatz im Nebel) · 🔴 Nebel reicht bis zu den Startplätzen oder Obergrenze unbekannt. Ampel «Nacht/Morgen» (Modell, ohne Höhenangabe): 🟢 kein Nebel erwartet · 🟡 stellenweise Nebelgefahr · 🟠 Nebel wahrscheinlich · 🔴 Nebel sehr wahrscheinlich.
+          Himmel: aus dem oberen Bilddrittel der Kamerabilder (blau, teils bewölkt, bedeckt); bei Nebel zählen nur Kameras oberhalb der Nebelgrenze. Ampel «Jetzt»: 🟢 kein Nebel · 🟡 Hochnebel/Dunst · 🟠 Nebel im Tal, Startplätze darüber (Landeplatz im Nebel) · 🔴 Nebel reicht bis zu den Startplätzen oder Obergrenze unbekannt. Ampel «Nacht/Morgen» (Modell, ohne Höhenangabe): 🟢 kein Nebel erwartet · 🟡 stellenweise Nebelgefahr · 🟠 Nebel wahrscheinlich · 🔴 Nebel sehr wahrscheinlich.
           Quellen: Webcams (Betreiber in der Belegtabelle verlinkt), MeteoSchweiz (Messnetz, Prognose Nordschweiz, Sondierung Payerne), Open-Meteo, Messnetze von SLF, Windline u. a. Orientierungshilfe – kein Ersatz für die eigene Beurteilung vor Ort.
         </div>
       </div>

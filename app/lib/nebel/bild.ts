@@ -124,9 +124,23 @@ export type Sichtklasse =
   | "decke" // über der Kamera liegt eine geschlossene Decke, darunter ist das Tal sichtbar
   | "dunkel"; // Nacht/Dämmerung: keine Aussage
 
-export type Klassierung = { klasse: Sichtklasse; sicherheit: number; grund: string };
+// Himmel im oberen Bilddrittel: blau, teils bewölkt, bedeckt (graue/weisse Wolkendecke), in der Wolke (Kamera im Nebel), unklar, dunkel
+export type Himmel = "blau" | "teils" | "bedeckt" | "wolke" | "unklar" | "dunkel";
 
-export function klassiere(m: Merkmale): Klassierung {
+export type Klassierung = { klasse: Sichtklasse; sicherheit: number; grund: string; himmel: Himmel };
+
+export function himmelAus(m: Merkmale, klasse: Sichtklasse): Himmel {
+  if (klasse === "dunkel") return "dunkel";
+  if (klasse === "im_nebel") return "wolke";
+  const o = m.oben;
+  if (o.blau >= 0.5) return "blau";
+  if (o.blau >= 0.2) return "teils";
+  // Keine blauen Flächen: farblose, glatte Fläche = Wolken-/Nebeldecke; Dämmerungsfarben und Gebirge bleiben «unklar»
+  if (o.glattGrau >= 0.35 || (o.gleich >= 0.5 && o.s < 0.15)) return "bedeckt";
+  return "unklar";
+}
+
+function klassiereSicht(m: Merkmale): Omit<Klassierung, "himmel"> {
   const { gesamt: g, oben: o, mitte: mi, unten: u } = m;
   if (g.l < 55) return { klasse: "dunkel", sicherheit: 0.9, grund: "zu dunkel für eine Aussage" };
   // Alles farblos und glatt, kaum Struktur: Kamera steckt im Nebel bzw. in der Wolke
@@ -145,6 +159,11 @@ export function klassiere(m: Merkmale): Klassierung {
   }
   if (g.kante < 0.1 && g.s < 0.2) return { klasse: "dunst", sicherheit: 0.5, grund: "wenig Kontrast, Fernsicht eingeschränkt" };
   return { klasse: "klar", sicherheit: Math.min(1, 0.5 + g.kante), grund: "viel Struktur und Farbe" };
+}
+
+export function klassiere(m: Merkmale): Klassierung {
+  const k = klassiereSicht(m);
+  return { ...k, himmel: himmelAus(m, k.klasse) };
 }
 
 export function analysiereRGBA(daten: ArrayLike<number>, breite: number, hoehe: number, kanaele: 3 | 4 = 4) {

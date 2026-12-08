@@ -7,7 +7,7 @@ import type { Station } from "../messnetz/typen";
 import type { ModellStunde, ModellDaten } from "./modell";
 import { distanzKm, REGIONEN, type RegionDef } from "./regionen";
 import { KAMERAS } from "./kameras";
-import type { Ampel, Beleg, KameraErgebnis, RegionErgebnis, Urteil, Zeitfenster } from "./typen";
+import type { Ampel, Beleg, HimmelUrteil, KameraErgebnis, RegionErgebnis, Urteil, Zeitfenster } from "./typen";
 
 type Eingabe = {
   kameras: KameraErgebnis[];
@@ -104,7 +104,7 @@ export function aufloesung(stunden: ModellStunde[]): string | null {
 const kameraHoehen = new Map(KAMERAS.map((k) => [k.id, k]));
 
 export function kameraBeleg(k: KameraErgebnis): Beleg {
-  const basis = { typ: "kamera" as const, name: k.name, hoehe: k.hoehe, link: k.seite };
+  const basis = { typ: "kamera" as const, name: k.name, hoehe: k.hoehe, link: k.seite, himmel: k.himmel };
   if (!k.ok || !k.klasse) return { ...basis, urteil: "keine", text: k.fehler ? `Bild nicht abrufbar (${k.fehler})` : "kein Bild" };
   const m: Record<string, [Urteil, string]> = {
     im_nebel: ["nebel", "Kamera steckt im Nebel/in der Wolke"],
@@ -232,6 +232,35 @@ export function jetztUrteil(r: RegionDef, belege: Beleg[], modellJetzt: Nebelstu
   return { klasse, obergrenze, titel, text };
 }
 
+// ── Himmel über dem Nebel ─────────────────────────────────────────────────
+// Aus dem oberen Bilddrittel der Kameras: blauer Himmel oder Wolken/Nebeldecke? Liegt Nebel im Tal, zählen nur Kameras
+// oberhalb der Nebelgrenze (die darunter sehen den Himmel nicht); sonst alle Kameras der Region.
+export function himmelRegion(kameras: KameraErgebnis[], klasse: Klasse, og: { von: number | null; bis: number | null } | null): HimmelUrteil {
+  const brauchbar = kameras.filter((k) => k.ok && (k.himmel === "blau" || k.himmel === "teils" || k.himmel === "bedeckt" || k.himmel === "wolke"));
+  const grenze = og ? (og.bis ?? og.von) : null;
+  const nebelLage = klasse === "nebel" || klasse === "decke";
+  const darueber = nebelLage && grenze != null ? brauchbar.filter((k) => k.hoehe >= grenze) : [];
+  const ueberNebel = darueber.length > 0;
+  const gruppe = ueberNebel ? darueber : nebelLage ? [] : brauchbar;
+  if (!gruppe.length) {
+    return {
+      klasse: "unklar",
+      ueberNebel: false,
+      anzahl: 0,
+      text: nebelLage ? "Keine Kamera oberhalb der Nebelgrenze mit verwertbarem Bild – Himmel darüber unklar." : "Keine verwertbaren Kamerabilder (Nacht oder Ausfall) – Himmel nicht beurteilbar.",
+    };
+  }
+  const n = gruppe.length;
+  const blau = gruppe.filter((k) => k.himmel === "blau").length + 0.5 * gruppe.filter((k) => k.himmel === "teils").length;
+  const wolke = gruppe.filter((k) => k.himmel === "bedeckt" || k.himmel === "wolke").length + 0.5 * gruppe.filter((k) => k.himmel === "teils").length;
+  const kl: HimmelUrteil["klasse"] = blau / n >= 2 / 3 ? "blau" : wolke / n >= 2 / 3 ? "bedeckt" : "gemischt";
+  const ab = Math.min(...gruppe.map((k) => k.hoehe));
+  const wo = ueberNebel ? "Über dem Nebel" : "In der Region";
+  const textKl = { blau: "blauer Himmel", bedeckt: "bedeckt (Wolken- oder Nebeldecke)", gemischt: "teils bewölkt" }[kl];
+  const zahl = `${gruppe.filter((k) => (kl === "blau" ? k.himmel === "blau" : kl === "bedeckt" ? k.himmel === "bedeckt" || k.himmel === "wolke" : true)).length} von ${n} Kameras${ueberNebel ? ` ab ${runde50(ab)} m` : ""}`;
+  return { klasse: kl, ueberNebel, anzahl: n, text: `${wo}: ${textKl} (${zahl}).` };
+}
+
 // ── Ampel und Flug-Fazit ──────────────────────────────────────────────────
 export function ampelJetzt(r: RegionDef, klasse: Klasse, og: { von: number | null; bis: number | null } | null): Ampel {
   if (klasse === "unklar") return "unbekannt";
@@ -245,7 +274,7 @@ export function ampelJetzt(r: RegionDef, klasse: Klasse, og: { von: number | nul
   return "orange";
 }
 
-export function fluege(r: RegionDef, jetzt: RegionErgebnis["jetzt"], ampel: Ampel, nacht: Zeitfenster | null, morgen: Zeitfenster | null, aufl: string | null): string[] {
+export function fluege(r: RegionDef, jetzt: RegionErgebnis["jetzt"], ampel: Ampel, nacht: Zeitfenster | null, morgen: Zeitfenster | null, aufl: string | null, himmel: HimmelUrteil | null = null): string[] {
   const s: string[] = [];
   const m = (h: number) => `${runde50(h)} m`;
   if (ampel === "gruen") s.push("Aktuell kein Nebel in der Region – Start und Landung nach Wetterlage.");
@@ -256,6 +285,12 @@ export function fluege(r: RegionDef, jetzt: RegionErgebnis["jetzt"], ampel: Ampe
     s.push(`Nebelobergrenze ${og ?? "unter den Startplätzen"} – Starts ab ca. ${m(r.startMin)} liegen darüber, die Landeplätze im Tal aber im Nebel. Landung nur auf bekannten Plätzen oberhalb der Nebelgrenze.`);
   } else if (ampel === "rot") s.push(`Nebel reicht bis in die Startplatzhöhe (ab ca. ${m(r.startMin)}) oder die Obergrenze ist unbekannt – derzeit nicht fliegbar.`);
   else s.push("Keine sichere Aussage – zu wenige Webcams und Stationen mit verwertbaren Daten.");
+  if (himmel && himmel.klasse !== "unklar") {
+    const nebelLage = jetzt.klasse === "nebel" || jetzt.klasse === "decke";
+    if (himmel.klasse === "blau") s.push(nebelLage && himmel.ueberNebel ? "Darüber blauer Himmel: oberhalb des Nebels ist Sonne zu erwarten." : "Blauer Himmel auf den Kamerabildern.");
+    else if (himmel.klasse === "bedeckt") s.push(nebelLage && himmel.ueberNebel ? "Auch oberhalb des Nebels bedeckt (Wolken oder Nebeldecke) – kaum Sonne." : "Bedeckter Himmel auf den Kamerabildern.");
+    else s.push("Himmel teils bewölkt – Sonne wechselhaft.");
+  }
   if (nacht && nacht.ampel !== "gruen") s.push(`${nacht.titel}: ${nacht.text}`);
   if (morgen) {
     if (morgen.ampel === "gruen") s.push(`${morgen.titel}: kein Nebel erwartet.`);
@@ -302,6 +337,7 @@ export function werteAus(e: Eingabe): RegionErgebnis[] {
     const pegel = belege.filter((b) => b.typ === "kamera" || b.typ === "station");
     const j = jetztUrteil(r, pegel, modellJetzt, text, sondierungOG);
     const ampelJ = ampelJetzt(r, j.klasse, j.obergrenze);
+    const himmel = himmelRegion(kameras, j.klasse, j.obergrenze);
 
     // Nacht und Morgen
     let nacht: Zeitfenster | null = null;
@@ -335,13 +371,14 @@ export function werteAus(e: Eingabe): RegionErgebnis[] {
       radiusKm: r.radiusKm,
       ampelJetzt: ampelJ,
       jetzt: { klasse: j.klasse, titel: j.titel, obergrenze: j.obergrenze, text: j.text },
+      himmel,
       belege,
       nacht,
       morgen,
       aufloesung: aufl,
       prognoseObergrenze: progOG,
       ampelMorgen: mod ? ampelM : "unbekannt",
-      flug: fluege(r, { klasse: j.klasse, titel: j.titel, obergrenze: j.obergrenze, text: j.text }, ampelJ, nacht, morgen, aufl),
+      flug: fluege(r, { klasse: j.klasse, titel: j.titel, obergrenze: j.obergrenze, text: j.text }, ampelJ, nacht, morgen, aufl, himmel),
     });
   }
   return ergebnisse;

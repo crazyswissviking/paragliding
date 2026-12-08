@@ -1,5 +1,5 @@
 // Darstellung der Nebel-Vorschau (Farben, Texte, Kartenzonen) – ohne Server-Abhängigkeiten, auch im Browser nutzbar.
-import type { Ampel, RegionErgebnis } from "./typen";
+import type { Ampel, Himmel, HimmelUrteil, RegionErgebnis } from "./typen";
 
 export const AMPEL_FARBE: Record<Ampel, string> = { gruen: "#2e9e5b", gelb: "#e0a100", orange: "#e07b00", rot: "#d64545", unbekannt: "#8a99aa" };
 export const AMPEL_HINTERGRUND: Record<Ampel, string> = { gruen: "#e6f5ec", gelb: "#fdf3d6", orange: "#fdebd6", rot: "#fbe3e3", unbekannt: "#eef1f5" };
@@ -44,3 +44,9 @@ export function zonenFeatures(regionen: RegionErgebnis[], zeit: KartenZeit): Geo
 }
 
 export const LEERE_ZONEN: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+
+// Himmel (obere Bildhälfte der Kameras)
+export const HIMMEL_ICON: Record<Himmel, string> = { blau: "☀️", teils: "⛅", bedeckt: "☁️", wolke: "🌫", unklar: "❔", dunkel: "🌙" };
+export const HIMMEL_WORT: Record<Himmel, string> = { blau: "blauer Himmel", teils: "teils bewölkt", bedeckt: "bedeckt", wolke: "in der Wolke", unklar: "unklar", dunkel: "dunkel" };
+export const HIMMEL_REGION_ICON: Record<HimmelUrteil["klasse"], string> = { blau: "☀️", teils: "⛅", bedeckt: "☁️", gemischt: "⛅", unklar: "❔" };
+export const HIMMEL_REGION_WORT: Record<HimmelUrteil["klasse"], string> = { blau: "blau", teils: "teils bewölkt", bedeckt: "bedeckt", gemischt: "teils bewölkt", unklar: "unklar" };
