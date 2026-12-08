@@ -16,7 +16,13 @@ export type ModellStunde = {
   h925: number | null;
   rh850: number | null;
   h850: number | null;
+  dir10: number | null; // Windrichtung 10 m, Grad
+  stufen: ModellDruckstufe[]; // Druckflächen für den Querschnitt
 };
+
+export type ModellDruckstufe = { p: number; h: number | null; t: number | null; rh: number | null; kmh: number | null; dir: number | null };
+
+export const DRUCKSTUFEN = [1000, 975, 950, 925, 900, 850, 800, 700];
 
 export type ModellDaten = Record<RegionId, ModellStunde[]>;
 
@@ -31,6 +37,8 @@ const FELDER = [
   "geopotential_height_925hPa",
   "relative_humidity_850hPa",
   "geopotential_height_850hPa",
+  "wind_direction_10m",
+  ...DRUCKSTUFEN.flatMap((p) => [`temperature_${p}hPa`, `relative_humidity_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`, `geopotential_height_${p}hPa`]),
 ];
 
 type OmEintrag = { hourly?: Record<string, (number | string | null)[]> };
@@ -64,6 +72,15 @@ export function parseModell(roh: unknown): ModellDaten {
       h925: feld("geopotential_height_925hPa", j),
       rh850: feld("relative_humidity_850hPa", j),
       h850: feld("geopotential_height_850hPa", j),
+      dir10: feld("wind_direction_10m", j),
+      stufen: DRUCKSTUFEN.map((p) => ({
+        p,
+        h: feld(`geopotential_height_${p}hPa`, j),
+        t: feld(`temperature_${p}hPa`, j),
+        rh: feld(`relative_humidity_${p}hPa`, j),
+        kmh: feld(`wind_speed_${p}hPa`, j),
+        dir: feld(`wind_direction_${p}hPa`, j),
+      })),
     }));
   });
   return out;

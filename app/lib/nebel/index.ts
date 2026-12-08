@@ -1,4 +1,5 @@
 // Nebel-Vorschau: Kameras analysieren, Stationen/Lage/Modell dazunehmen, auswerten. 10 Minuten zwischengespeichert.
+import { querschnitteAus } from "./querschnitt";
 import { ladeLageZwischengespeichert } from "../lage";
 import type { LageDaten } from "../lage/typen";
 import { ladeMessnetzZwischengespeichert } from "../messnetz";
@@ -53,8 +54,17 @@ export async function ladeNebel(q: Quellen = {}): Promise<NebelAntwort> {
   if (kameras.length && !tag) hinweise.push("Nachts oder in der Dämmerung liefern die Webcams keine verwertbaren Bilder – dann stützt sich die Jetzt-Lage auf Messstationen und Modell.");
   if (kameras.length && ok.length < kameras.length) hinweise.push(`${kameras.length - ok.length} von ${kameras.length} Webcams waren nicht abrufbar.`);
 
+  const regionen = werteAus({ kameras, stationen, lage: lageDaten, modell, jetztMs });
+  let querschnitte: NebelAntwort["querschnitte"] = [];
+  try {
+    querschnitte = querschnitteAus({ lage: lageDaten, modell, thun: regionen.find((r) => r.id === "thun") ?? null, jetztMs });
+  } catch (err) {
+    fehler.push({ quelle: "Querschnitt", text: meldung(err) });
+  }
+
   return {
-    regionen: werteAus({ kameras, stationen, lage: lageDaten, modell, jetztMs }),
+    regionen,
+    querschnitte,
     kameras,
     hinweise,
     abgerufen: new Date(jetztMs).toISOString(),
