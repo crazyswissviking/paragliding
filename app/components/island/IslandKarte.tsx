@@ -1,0 +1,399 @@
+"use client";
+// Flugwind-Karte Island: animierte Windpartikel (Open-Meteo Raster, 48 h), Strassen-Wetterstationen mit Windpfeilen und Webcams (Vegagerðin).
+// Kartenbibliothek: MapLibre GL JS; Basiskarte: OpenFreeMap (OpenStreetMap-Daten).
+import { useEffect, useRef, useState } from "react";
+import { AttributionControl, GeoJSONSource, Map as MapLibreMap, NavigationControl, Popup } from "maplibre-gl";
+import type { MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import type { Station, WindRaster, Webcam } from "../../lib/island/daten";
+
+const FARBEN = ["#6fd3a8", "#b6e35f", "#f3df3e", "#f6a03a", "#ef5a3c", "#b23fd6"]; // <3, 3–6, 6–9, 9–13, 13–18, >18 m/s
+const GRENZEN = [3, 6, 9, 13, 18];
+const klasse = (ms: number) => GRENZEN.filter((g) => ms >= g).length;
+
+const STIL_URL = process.env.NEXT_PUBLIC_ISLAND_KARTENSTIL ?? "https://tiles.openfreemap.org/styles/liberty";
+const STIL: string | StyleSpecification = STIL_URL === "leer" ? { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#dbe8ee" } }] } : STIL_URL;
+
+type Einheit = "ms" | "kmh";
+const umrechnen = (ms: number, e: Einheit) => (e === "kmh" ? ms * 3.6 : ms);
+const text = (ms: number, e: Einheit) => `${Math.round(umrechnen(ms, e))}`;
+const RICHT = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+const richtungWort = (g: number) => RICHT[Math.round((((g % 360) + 360) % 360) / 22.5) % 16];
+
+// Wind am Punkt (bilinear), null ausserhalb des Rasters
+export function windBei(w: WindRaster, t: number, lat: number, lng: number): { u: number; v: number } | null {
+  const fx = (lng - w.lng0) / w.dlng, fy = (lat - w.lat0) / w.dlat;
+  if (fx < 0 || fy < 0 || fx > w.nx - 1 || fy > w.ny - 1) return null;
+  const x0 = Math.min(Math.floor(fx), w.nx - 2), y0 = Math.min(Math.floor(fy), w.ny - 2);
+  const ax = fx - x0, ay = fy - y0;
+  const f = (a: number[]) => {
+    const i = y0 * w.nx + x0;
+    return (a[i] * (1 - ax) + a[i + 1] * ax) * (1 - ay) + (a[i + w.nx] * (1 - ax) + a[i + w.nx + 1] * ax) * ay;
+  };
+  return { u: f(w.u[t]), v: f(w.v[t]) };
+}
+
+function pfeilBild(hex: string): ImageData {
+  const c = document.createElement("canvas");
+  c.width = c.height = 48;
+  const x = c.getContext("2d")!;
+  x.translate(24, 24);
+  x.beginPath();
+  x.moveTo(0, -19); x.lineTo(11, 15); x.lineTo(0, 8); x.lineTo(-11, 15); x.closePath();
+  x.fillStyle = hex; x.fill();
+  x.lineWidth = 2.5; x.strokeStyle = "#0b1b2e"; x.stroke();
+  return x.getImageData(0, 0, 48, 48);
+}
+
+function kameraBild(): ImageData {
+  const c = document.createElement("canvas");
+  c.width = c.height = 40;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "#0b1b2e";
+  x.beginPath(); x.roundRect(3, 9, 34, 24, 6); x.fill();
+  x.fillRect(12, 5, 14, 6);
+  x.strokeStyle = "#fff"; x.lineWidth = 2; x.beginPath(); x.roundRect(3, 9, 34, 24, 6); x.stroke();
+  x.fillStyle = "#fff"; x.beginPath(); x.arc(20, 21, 8, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#0b1b2e"; x.beginPath(); x.arc(20, 21, 4.5, 0, Math.PI * 2); x.fill();
+  return x.getImageData(0, 0, 40, 40);
+}
+
+function stationenGeoJson(st: Station[], e: Einheit) {
+  return {
+    type: "FeatureCollection" as const,
+    features: [...st].sort((a, b) => b.wind - a.wind).map((s) => ({
+      type: "Feature" as const,
+      geometry: { type: "Point" as const, coordinates: [s.lng, s.lat] },
+      properties: { id: s.id, name: s.name, wind: s.wind, boe: s.boe ?? -1, richtung: s.richtung ?? 0, hatR: s.richtung != null, temp: s.temp ?? -999, feuchte: s.feuchte ?? -1, hoehe: s.hoehe ?? -1, zeit: s.zeit ?? "", label: text(s.wind, e) },
+    })),
+  };
+}
+
+function webcamsGeoJson(cams: Webcam[]) {
+  return { type: "FeatureCollection" as const, features: cams.map((c, i) => ({ type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [c.lng, c.lat] }, properties: { i } })) };
+}
+
+function el(tag: string, props: Record<string, string> = {}, kinder: (Node | string)[] = []): HTMLElement {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) e.setAttribute(k, v);
+  for (const k of kinder) e.append(k);
+  return e;
+}
+
+const stundeLabel = (iso: string) => {
+  const d = new Date(`${iso}:00Z`);
+  return d.toLocaleString("de-CH", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+};
+
+export default function IslandKarte() {
+  const huelle = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const karte = useRef<MapLibreMap | null>(null);
+  const windRef = useRef<WindRaster | null>(null);
+  const tRef = useRef(0);
+  const zeigeWindRef = useRef(true);
+  const einheitRef = useRef<Einheit>("kmh");
+  const camsRef = useRef<Webcam[]>([]);
+
+  const [bereit, setBereit] = useState(false);
+  const [wind, setWind] = useState<WindRaster | null>(null);
+  const [stationen, setStationen] = useState<Station[]>([]);
+  const [webcams, setWebcams] = useState<Webcam[]>([]);
+  const [fehler, setFehler] = useState<string[]>([]);
+  const [start, setStart] = useState(0);
+  const [t, setT] = useState(0);
+  const [einheit, setEinheit] = useState<Einheit>("kmh");
+  const [zeigeWind, setZeigeWind] = useState(true);
+  const [zeigeStationen, setZeigeStationen] = useState(true);
+  const [zeigeKameras, setZeigeKameras] = useState(true);
+  const [vollbild, setVollbild] = useState(false);
+  const [karteFehler, setKarteFehler] = useState("");
+
+  // Daten laden
+  useEffect(() => {
+    let weg = false;
+    const hol = async <T,>(url: string): Promise<T> => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${r.status}`);
+      return (await r.json()) as T;
+    };
+    Promise.allSettled([hol<WindRaster>("/api/island/wind"), hol<Station[]>("/api/island/stationen"), hol<Webcam[]>("/api/island/webcams")]).then(([w, s, c]) => {
+      if (weg) return;
+      const f: string[] = [];
+      if (w.status === "fulfilled") {
+        const jetzt = new Date().toISOString().slice(0, 13);
+        const i = Math.max(0, w.value.zeiten.findIndex((z) => z.slice(0, 13) === jetzt));
+        setWind(w.value);
+        setStart(i);
+        setT(i);
+      } else f.push("Windprognose (Open-Meteo)");
+      if (s.status === "fulfilled") setStationen(s.value);
+      else f.push("Wetterstationen (Vegagerðin)");
+      if (c.status === "fulfilled") setWebcams(c.value);
+      else f.push("Webcams (Vegagerðin)");
+      setFehler(f);
+    });
+    return () => {
+      weg = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    windRef.current = wind;
+    tRef.current = t;
+    zeigeWindRef.current = zeigeWind;
+  }, [wind, t, zeigeWind]);
+
+  // Karte anlegen
+  useEffect(() => {
+    if (!box.current) return;
+    let map: MapLibreMap;
+    try {
+      map = new MapLibreMap({ container: box.current, style: STIL, center: [-19.0, 64.95], zoom: 5.4, minZoom: 4.5, maxZoom: 12, maxBounds: [[-32, 61.5], [-5, 68.5]], attributionControl: false, cooperativeGestures: window.matchMedia("(pointer: coarse)").matches });
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "";
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setKarteFehler(/webgl/i.test(m) ? "Die Karte braucht WebGL. Bitte aktiviere die Hardwarebeschleunigung in deinem Browser oder probiere einen anderen Browser." : "Die Karte ist gerade nicht verfügbar.");
+      return;
+    }
+    karte.current = map;
+    map.addControl(new NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(new AttributionControl({ compact: true, customAttribution: 'Wind: <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · Stationen &amp; Webcams: <a href="https://www.vegagerdin.is" target="_blank" rel="noopener noreferrer">Vegagerðin</a>' }));
+    map.on("error", (e) => {
+      const m = e.error?.message ?? "";
+      if (/style|Failed to fetch|NetworkError/i.test(m)) setKarteFehler("Die Basiskarte konnte nicht geladen werden.");
+    });
+    map.on("load", () => {
+      FARBEN.forEach((f, i) => map.addImage(`pf${i}`, pfeilBild(f), { pixelRatio: 2 }));
+      map.addImage("kamera", kameraBild(), { pixelRatio: 2 });
+      map.addSource("stationen", { type: "geojson", data: stationenGeoJson([], "kmh") });
+      map.addSource("webcams", { type: "geojson", data: webcamsGeoJson([]) });
+      map.addLayer({
+        id: "webcams", type: "symbol", source: "webcams",
+        layout: { "icon-image": "kamera", "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.45, 9, 0.8], "icon-allow-overlap": false, "icon-padding": 4 },
+      });
+      map.addLayer({
+        id: "stationen", type: "symbol", source: "stationen",
+        layout: {
+          "icon-image": ["step", ["get", "wind"], "pf0", 3, "pf1", 6, "pf2", 9, "pf3", 13, "pf4", 18, "pf5"],
+          "icon-rotate": ["+", ["get", "richtung"], 180], "icon-rotation-alignment": "map", "icon-allow-overlap": true,
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.5, 9, 0.85],
+        },
+        paint: { "icon-opacity": ["case", ["get", "hatR"], 1, 0.45] },
+      });
+      map.addLayer({
+        id: "stationen-text", type: "symbol", source: "stationen", minzoom: 5.8,
+        layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-offset": [0, 1.5], "text-anchor": "top", "text-optional": true },
+        paint: { "text-color": "#0b1b2e", "text-halo-color": "rgba(255,255,255,0.92)", "text-halo-width": 1.6 },
+      });
+      for (const id of ["stationen", "webcams"]) {
+        map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
+        map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
+      }
+      map.on("click", "stationen", (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        const p = f.properties as Record<string, string | number | boolean>;
+        const zeile = (k: string, v: string) => el("div", {}, [el("span", { style: "color:#5b7491" }, [`${k}: `]), v]);
+        const inhalt = el("div", { style: "font:13px/1.5 system-ui,sans-serif;color:#0b1b2e;min-width:170px" }, [
+          el("strong", { style: "font-size:14px" }, [String(p.name)]),
+          zeile("Wind", `${text(Number(p.wind), einheitRef.current)} ${einheitRef.current === "kmh" ? "km/h" : "m/s"}${p.hatR ? ` aus ${richtungWort(Number(p.richtung))}` : ""}`),
+          ...(Number(p.boe) >= 0 ? [zeile("Böen", `${text(Number(p.boe), einheitRef.current)} ${einheitRef.current === "kmh" ? "km/h" : "m/s"}`)] : []),
+          ...(Number(p.temp) > -900 ? [zeile("Temperatur", `${Number(p.temp).toFixed(1)} °C`)] : []),
+          ...(Number(p.feuchte) >= 0 ? [zeile("Feuchte", `${Math.round(Number(p.feuchte))} %`)] : []),
+          ...(Number(p.hoehe) >= 0 ? [zeile("Höhe", `${Math.round(Number(p.hoehe))} m`)] : []),
+          ...(p.zeit ? [el("div", { style: "color:#5b7491;font-size:11px;margin-top:4px" }, [`Messung ${stundeLabel(String(p.zeit).slice(0, 16))} Uhr (Islandzeit)`])] : []),
+        ]);
+        new Popup({ maxWidth: "260px" }).setLngLat(e.lngLat).setDOMContent(inhalt).addTo(map);
+      });
+      map.on("click", "webcams", (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        const cam = camsRef.current[Number((f.properties as { i: number }).i)];
+        if (!cam) return;
+        const bild = el("img", { alt: cam.bilder[0]?.text || cam.name, src: cam.bilder[0]?.url ?? "", style: "display:block;width:300px;max-width:100%;border-radius:8px;background:#e6eef5;min-height:120px" }) as HTMLImageElement;
+        const beschr = el("div", { style: "font-size:12px;color:#33506f;margin:6px 0 4px" }, [cam.bilder[0]?.text ?? ""]);
+        const knoepfe = cam.bilder.map((b, i) => {
+          const k = el("button", { type: "button", style: "border:1px solid #cfe0f2;background:#fff;border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer;color:#0b1b2e" }, [String(i + 1)]);
+          k.addEventListener("click", () => {
+            bild.src = b.url;
+            bild.alt = b.text || cam.name;
+            beschr.textContent = b.text;
+          });
+          return k;
+        });
+        const inhalt = el("div", { style: "font:13px/1.4 system-ui,sans-serif;color:#0b1b2e" }, [
+          el("strong", { style: "font-size:14px" }, [cam.name + (cam.strasse ? ` · ${cam.strasse}` : "")]),
+          el("div", { style: "margin-top:6px" }, [bild]),
+          beschr,
+          ...(knoepfe.length > 1 ? [el("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, knoepfe)] : []),
+          el("div", { style: "color:#5b7491;font-size:11px;margin-top:6px" }, ["Bild: Vegagerðin"]),
+        ]);
+        new Popup({ maxWidth: "330px" }).setLngLat(e.lngLat).setDOMContent(inhalt).addTo(map);
+      });
+      setBereit(true);
+    });
+    return () => {
+      map.remove();
+      karte.current = null;
+    };
+  }, []);
+
+  // Refs für Klick-Handler (Einheit, Webcams)
+  useEffect(() => {
+    einheitRef.current = einheit;
+    camsRef.current = webcams;
+  }, [einheit, webcams]);
+
+  // Stationen / Webcams in die Karte schreiben
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    (m.getSource("stationen") as GeoJSONSource | undefined)?.setData(stationenGeoJson(stationen, einheit));
+  }, [bereit, stationen, einheit]);
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    (m.getSource("webcams") as GeoJSONSource | undefined)?.setData(webcamsGeoJson(webcams));
+  }, [bereit, webcams]);
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    m.setLayoutProperty("stationen", "visibility", zeigeStationen ? "visible" : "none");
+    m.setLayoutProperty("stationen-text", "visibility", zeigeStationen ? "visible" : "none");
+    m.setLayoutProperty("webcams", "visibility", zeigeKameras ? "visible" : "none");
+  }, [bereit, zeigeStationen, zeigeKameras]);
+
+  // Windpartikel
+  useEffect(() => {
+    const cv = canvas.current;
+    const m = karte.current;
+    if (!cv || !m || !bereit) return;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    const reduziert = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let w = 0, h = 0, raf = 0, bewegt = false;
+    type P = { x: number; y: number; alter: number; leben: number };
+    let ps: P[] = [];
+    const neu = (): P => ({ x: Math.random() * w, y: Math.random() * h, alter: 0, leben: 60 + Math.random() * 90 });
+    const gross = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = cv.clientWidth; h = cv.clientHeight;
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ps = Array.from({ length: Math.min(3200, Math.round((w * h) / 380)) }, neu);
+    };
+    gross();
+    const ro = new ResizeObserver(gross);
+    ro.observe(cv);
+    const start = () => { bewegt = true; ctx.clearRect(0, 0, w, h); };
+    const ende = () => { bewegt = false; ps = ps.map(neu); };
+    m.on("movestart", start);
+    m.on("moveend", ende);
+    const K = 0.2; // Pixel pro Bild und m/s
+    const bild = () => {
+      raf = requestAnimationFrame(bild);
+      const wr = windRef.current;
+      if (!wr || bewegt || document.hidden || !zeigeWindRef.current) {
+        if (!zeigeWindRef.current) ctx.clearRect(0, 0, w, h);
+        return;
+      }
+      ctx.clearRect(0, 0, w, h);
+      ctx.lineCap = "round";
+      ctx.lineWidth = 1.5;
+      const eimer: [number, number, number, number][][] = FARBEN.map(() => []);
+      for (let i = 0; i < ps.length; i++) {
+        const p = ps[i];
+        const ll = m.unproject([p.x, p.y]);
+        const wv = windBei(wr, tRef.current, ll.lat, ll.lng);
+        if (!wv || p.alter > p.leben) { ps[i] = neu(); continue; }
+        const dx = wv.u * K, dy = -wv.v * K;
+        const sp = Math.hypot(wv.u, wv.v);
+        eimer[klasse(sp)].push([p.x - dx * 6, p.y - dy * 6, p.x, p.y]);
+        if (!reduziert) { p.x += dx; p.y += dy; p.alter++; } else p.alter += 4;
+        if (p.x < -10 || p.y < -10 || p.x > w + 10 || p.y > h + 10) ps[i] = neu();
+      }
+      ctx.globalAlpha = 0.85;
+      eimer.forEach((seg, k) => {
+        if (!seg.length) return;
+        ctx.strokeStyle = FARBEN[k];
+        ctx.beginPath();
+        for (const s of seg) { ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); }
+        ctx.stroke();
+      });
+      ctx.globalAlpha = 1;
+    };
+    raf = requestAnimationFrame(bild);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      m.off("movestart", start);
+      m.off("moveend", ende);
+    };
+  }, [bereit]);
+
+  // Vollbild
+  useEffect(() => {
+    const f = () => {
+      setVollbild(document.fullscreenElement === huelle.current);
+      setTimeout(() => karte.current?.resize(), 80);
+    };
+    document.addEventListener("fullscreenchange", f);
+    return () => document.removeEventListener("fullscreenchange", f);
+  }, []);
+  const vollbildUmschalten = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else huelle.current?.requestFullscreen().catch(() => {});
+  };
+
+  const max = wind ? wind.zeiten.length - 1 : 0;
+  const jetztLabel = wind ? stundeLabel(wind.zeiten[t]) : "";
+  const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
+
+  return (
+    <div ref={huelle} style={{ position: "relative", background: "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)", height: vollbild ? "100vh" : "min(78vh, 720px)", minHeight: 460 }}>
+      <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label="Karte: Wind, Wetterstationen und Webcams in Island" />
+      <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
+
+      <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexWrap: "wrap", gap: 6, maxWidth: "calc(100% - 70px)" }}>
+        <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>🌬 Wind</button>
+        <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>📍 Stationen{stationen.length ? ` (${stationen.length})` : ""}</button>
+        <button type="button" style={knopf(zeigeKameras)} aria-pressed={zeigeKameras} onClick={() => setZeigeKameras((v) => !v)}>📷 Webcams{webcams.length ? ` (${webcams.length})` : ""}</button>
+        <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label="Einheit wechseln">{einheit === "kmh" ? "km/h" : "m/s"}</button>
+        <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? "✕ Vollbild beenden" : "⛶ Vollbild"}</button>
+      </div>
+
+      {/* Zeitleiste und Legende */}
+      <div style={{ position: "absolute", left: 10, right: 10, bottom: 26, background: "rgba(255,255,255,0.93)", borderRadius: 14, padding: "10px 14px", boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
+        {wind ? (
+          <>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }}>
+              <strong>{jetztLabel} Uhr <span style={{ fontWeight: 400, color: "#5b7491" }}>(Islandzeit = UTC, Schweiz +1 h)</span></strong>
+              <button type="button" onClick={() => setT(start)} style={{ ...knopf(t === start), padding: "3px 10px", fontSize: 12 }}>Jetzt</button>
+            </div>
+            <input type="range" min={start} max={max} step={1} value={t} onChange={(e) => setT(Number(e.target.value))} aria-label="Prognosestunde" style={{ width: "100%", margin: "6px 0 4px" }} />
+          </>
+        ) : (
+          <div style={{ fontSize: 13, color: "#5b7491" }}>{fehler.length ? "Windprognose nicht verfügbar." : "Windprognose wird geladen …"}</div>
+        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#33506f", flexWrap: "wrap" }}>
+          <span>Windstärke ({einheit === "kmh" ? "km/h" : "m/s"}):</span>
+          {FARBEN.map((f, i) => (
+            <span key={f} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <span style={{ width: 14, height: 8, borderRadius: 4, background: f, display: "inline-block" }} />
+              {i === 0 ? `<${text(GRENZEN[0], einheit)}` : i === FARBEN.length - 1 ? `>${text(GRENZEN[i - 1], einheit)}` : `${text(GRENZEN[i - 1], einheit)}–${text(GRENZEN[i], einheit)}`}
+            </span>
+          ))}
+          <span style={{ marginLeft: "auto" }}>Pfeile: Messwerte jetzt · Partikel: Prognose</span>
+        </div>
+      </div>
+
+      {(fehler.length > 0 || karteFehler) && (
+        <div role="status" style={{ position: "absolute", top: "42%", left: 10, right: 10, background: "rgba(255,244,230,0.97)", color: "#8a4b00", border: "1px solid #f1d0a0", borderRadius: 10, padding: "8px 12px", fontSize: 12 }}>
+          {karteFehler || `Nicht erreichbar: ${fehler.join(", ")}.`}
+        </div>
+      )}
+    </div>
+  );
+}

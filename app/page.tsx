@@ -1,219 +1,160 @@
-"use client";
-// Startseite VikingFly: Logo als Hintergrund (40 % Deckkraft), Titel, Schnellzugriff, Flugwetter, News, Blog.
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+// Startseite: Hero-Video, darunter Sektionen über die ganze Breite mit Karten (Hike & Fly, Meteo, Island, Events, Blog).
+import Link from "next/link";
+import Hero from "./components/Hero";
+import { KartenBild, Sektion } from "./components/start/Bausteine";
+import NewsListe, { type NewsEintrag } from "./components/start/NewsListe";
+import { ersteUrl, klein, ladeBerichte, ladeEvents, ladeTouren, textZuHtml } from "./lib/inhalt";
 import { supabase } from "./supabase";
-import FlugWetter from "./components/FlugWetter";
-import LogoHintergrund from "./components/LogoHintergrund";
 
-const TEXT = "#1f3a5a";
-const TEXT2 = "#5b7491";
-const RAND = "#cfe0f2";
-const GRUEN = "#2f8f5b";
-const AMBER = "#b36b00";
+export const revalidate = 300; // Inhalte alle 5 Minuten neu laden
 
-type Blog = { id: number; titel: string; teaser: string | null; thumbnail_url: string | null; hauptbild_index: number | null; bilder: unknown; medien: unknown };
-type News = { id: number; titel: string; teaser: string | null; text: string | null; thumbnail_url: string | null; medien: unknown; erstellt_am: string };
-
-const liste = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.startsWith("http")) : []);
-const istBild = (u: string) => !/\/video\/upload\//.test(u) && !/\.(mov|mp4|webm)(\?|$)/i.test(u);
-
-// Cloudinary liefert kleinere Bilder, wenn man die Grösse in die URL schreibt (spart Ladezeit)
-function klein(url: string, breite: number): string {
-  return url.includes("res.cloudinary.com") && url.includes("/image/upload/") ? url.replace("/image/upload/", `/image/upload/c_fill,w_${breite},q_auto,f_auto/`) : url;
-}
-
-function blogBild(b: Blog): string | null {
-  if (b.thumbnail_url) return b.thumbnail_url;
-  for (const quelle of [liste(b.bilder), liste(b.medien)]) {
-    const bilder = quelle.filter(istBild);
-    if (bilder.length === 0) continue;
-    const wahl = b.hauptbild_index != null ? quelle[b.hauptbild_index] : undefined;
-    return wahl && istBild(wahl) ? wahl : bilder[0];
+async function ladeNews(): Promise<NewsEintrag[]> {
+  try {
+    const { data } = await supabase.from("news").select("id,titel,teaser,text,medien").eq("aktiv", true).order("erstellt_am", { ascending: false });
+    return ((data as { id: number; titel: string; teaser: string | null; text: string | null; medien: unknown }[]) ?? []).map((n) => ({
+      id: n.id,
+      titel: n.titel,
+      teaser: n.teaser,
+      textHtml: textZuHtml(n.text ?? ""),
+      bilder: (Array.isArray(n.medien) ? n.medien : []).filter((u): u is string => typeof u === "string" && /^https?:/.test(u) && !/\/video\/upload\/|\.(mov|mp4|webm)(\?|$)/i.test(u)).map((u) => klein(u, 1000) ?? u),
+    }));
+  } catch {
+    return [];
   }
-  return null;
 }
 
-const sauber = (s: string | null | undefined) => (s ?? "").replace(/[*_#>`]/g, "").trim();
+const METEO = [
+  { symbol: "🌤", titel: "Flugwetter", text: "Wind, Böen und Thermik an den Startplätzen, Meteogramm und Föhn/Bise-Analyse." },
+  { symbol: "🧭", titel: "Windkarte", text: "Alle Messnetze der Schweiz auf einer Karte – mit Druck, Temperatur und Windpfeilen." },
+  { symbol: "🌫", titel: "Nebel-Vorschau", text: "Nebelgrenze, Querschnitt Thunersee und Ampel für Thun, Interlaken und Simmental." },
+  { symbol: "📈", titel: "Emagramm & Lage", text: "Radiosonde Payerne, Druckkarte und Lagebericht von MeteoSchweiz – verständlich erklärt." },
+];
 
-const STIL = `
-.vf-hero-link{display:inline-block;padding:10px 18px;border-radius:999px;background:rgba(255,255,255,.88);border:1px solid ${RAND};color:${TEXT};font-weight:700;font-size:14px;text-decoration:none;box-shadow:0 2px 10px rgba(58,110,165,.14);transition:transform .15s,box-shadow .15s}
-.vf-hero-link:hover,.vf-hero-link:focus-visible{transform:translateY(-2px);box-shadow:0 6px 16px rgba(58,110,165,.22)}
-.vf-karte{transition:transform .15s,box-shadow .15s}
-.vf-karte:hover,.vf-karte:focus-visible{transform:translateY(-2px);box-shadow:0 8px 20px rgba(58,110,165,.18)!important}
-.vf-rich{font-size:14px;color:#33506f;line-height:1.7}
-.vf-rich p{margin:4px 0}
-.vf-rich ul,.vf-rich ol{margin:6px 0;padding-left:20px}
-.vf-rich a{color:#3355cc;text-decoration:underline;word-break:break-all}
-.vf-rich blockquote{border-left:3px solid #3355cc;margin:8px 0;padding-left:12px;color:${TEXT2}}
-.vf-rich h3{margin:10px 0 4px;font-size:16px;color:${TEXT}}
-.vf-rich img{max-width:100%;border-radius:10px}
-@media (prefers-reduced-motion:reduce){.vf-hero-link,.vf-karte{transition:none}}
-`;
+const ISLAND = [
+  { symbol: "🥾", titel: "Hike", text: "Zu Fuss durch Lavafelder, Gletscher und heisse Täler." },
+  { symbol: "🪂", titel: "Fly", text: "Fliegen über Vulkanen, Fjorden und Wasserfällen." },
+  { symbol: "🌬", titel: "Meteo", text: "Flugwind-Karte, Stationen und Strassen-Webcams live." },
+  { symbol: "🧳", titel: "Angebote", text: "Touren und Pakete – einfach anfragen." },
+];
 
-function NewsKarte({ n }: { n: News }) {
-  const [offen, setOffen] = useState(false);
-  const bilder = liste(n.medien).filter(istBild);
+export default async function Startseite() {
+  const [touren, events, berichte, news] = await Promise.all([ladeTouren(3), ladeEvents(), ladeBerichte(3), ladeNews()]);
+  const kommende = events.filter((e) => !e.vorbei).slice(0, 3);
+  const rueckblick = events.filter((e) => e.vorbei).slice(-3).reverse();
+  const eventsZeigen = kommende.length ? kommende : rueckblick;
+
   return (
-    <div style={{ border: "1px solid #f1d9a8", borderRadius: 14, overflow: "hidden", background: "rgba(255,248,234,0.92)", textAlign: "left", boxShadow: "0 3px 12px rgba(179,107,0,0.08)" }}>
-      <button
-        onClick={() => setOffen((v) => !v)}
-        aria-expanded={offen}
-        style={{ all: "unset", display: "block", width: "100%", cursor: "pointer", boxSizing: "border-box" }}
-      >
-        <span style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-          <span style={{ margin: "10px 12px", fontSize: 16, fontWeight: "bold", color: TEXT, flex: 1 }}>{n.titel}</span>
-          <span style={{ fontSize: 22, color: AMBER, display: "inline-block", transform: offen ? "rotate(45deg)" : "none", transition: "transform .2s", padding: "8px 12px", flexShrink: 0 }}>+</span>
-        </span>
-        {!offen && n.teaser && <span style={{ display: "block", padding: "0 12px 12px", fontSize: 13, color: TEXT2, lineHeight: 1.5 }}>{n.teaser}</span>}
-      </button>
-      {offen && (
-        <div style={{ padding: "0 12px 14px" }}>
-          {n.text && <div className="vf-rich" dangerouslySetInnerHTML={{ __html: n.text }} />}
-          {bilder.map((u) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img key={u} src={klein(u, 900)} alt="" loading="lazy" style={{ width: "100%", borderRadius: 10, marginTop: 10, display: "block" }} />
+    <main>
+      <Hero />
+      <div id="inhalt" />
+
+      <Sektion id="hikeandfly" klasse="vf-band-dunkel" ueber="Hike & Fly" titel="Aufsteigen, abheben, landen" lead="Von der Familienwanderung bis zur SAC-Hütte: Touren mit Startplatz, Landeplatz, Zeitangaben und GPS-Route." link={{ href: "/hikeandfly", text: "Alle Touren" }}>
+        {touren.length === 0 ? (
+          <div className="vf-leer">Die Touren werden gerade geladen. Schau gleich auf der <Link className="vf-link" href="/hikeandfly">Hike &amp; Fly-Seite</Link> vorbei.</div>
+        ) : (
+          <div className="vf-raster">
+            {touren.map((t) => (
+              <Link key={t.id} href="/hikeandfly" className="vf-karte">
+                <KartenBild url={klein(t.bild_url, 640)} symbol="🥾" />
+                <div className="vf-karte-text">
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {t.schwierigkeit && <span className="vf-chip">{t.schwierigkeit}</span>}
+                  </div>
+                  <h3 className="vf-karte-titel">{t.titel.trim()}</h3>
+                  <p className="vf-karte-meta">
+                    {[t.startpunkt && t.ziel ? `${t.startpunkt} → ${t.ziel}` : null, t.strecke_km ? `${t.strecke_km} km` : null, t.hoehenmeter ? `${t.hoehenmeter} Hm` : null].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Sektion>
+
+      <Sektion id="meteo" klasse="vf-band-panel" ueber="Meteo" titel="Das Wetter lesen, bevor du startest" lead="Unsere Wetterwerkzeuge für das Berner Oberland und die ganze Schweiz – alles an einem Ort." link={{ href: "/meteo", text: "Zum Meteo-Bereich" }}>
+        <div className="vf-raster">
+          {METEO.map((m) => (
+            <Link key={m.titel} href="/meteo" className="vf-karte">
+              <div className="vf-karte-text" style={{ padding: 22 }}>
+                <div style={{ fontSize: 38 }} aria-hidden="true">{m.symbol}</div>
+                <h3 className="vf-karte-titel">{m.titel}</h3>
+                <p className="vf-karte-meta">{m.text}</p>
+              </div>
+            </Link>
           ))}
         </div>
-      )}
-    </div>
-  );
-}
+      </Sektion>
 
-export default function Startseite() {
-  const router = useRouter();
-  const [blog, setBlog] = useState<Blog[] | null>(null);
-  const [news, setNews] = useState<News[] | null>(null);
-  const [newsFilter, setNewsFilter] = useState("");
-
-  useEffect(() => {
-    let abgebrochen = false;
-    (async () => {
-      const [b, n] = await Promise.all([
-        supabase.from("blog").select("id,titel,teaser,thumbnail_url,hauptbild_index,bilder,medien").eq("aktiv", true).order("erstellt_am", { ascending: false }),
-        supabase.from("news").select("id,titel,teaser,text,thumbnail_url,medien,erstellt_am").eq("aktiv", true).order("erstellt_am", { ascending: false }),
-      ]);
-      if (abgebrochen) return;
-      if (b.error) console.error("Blog:", b.error.message);
-      if (n.error) console.error("News:", n.error.message);
-      setBlog((b.data as Blog[] | null) ?? []);
-      setNews((n.data as News[] | null) ?? []);
-    })();
-    return () => {
-      abgebrochen = true;
-    };
-  }, []);
-
-  const sichtbareNews = (news ?? []).filter((n) => !newsFilter || String(n.id) === newsFilter);
-
-  const auswahl: React.CSSProperties = { padding: 10, borderRadius: 8, border: `1px solid ${RAND}`, background: "#fff", color: TEXT, fontSize: 14, cursor: "pointer", maxWidth: "100%" };
-
-  return (
-    <main
-      style={{
-        position: "relative",
-        isolation: "isolate",
-        minHeight: "calc(100vh - 60px)",
-        background: "linear-gradient(180deg, #dbeafb 0%, #e9f2fd 45%, #f4f9ff 100%)",
-        color: TEXT,
-        padding: "24px 16px 40px 16px",
-        textAlign: "center",
-      }}
-    >
-      <style>{STIL}</style>
-      <LogoHintergrund />
-      <div style={{ position: "relative", zIndex: 1, width: "100%", maxWidth: 720, margin: "0 auto" }}>
-        {/* Kopfbereich: das Logo steht dahinter */}
-        <header style={{ padding: "6vh 0 5vh" }}>
-          <h1
-            style={{
-              fontSize: "clamp(34px, 9vw, 56px)", fontWeight: 800, letterSpacing: 1, color: TEXT, margin: "0 0 8px",
-              textShadow: "0 0 14px rgba(255,255,255,0.95), 0 2px 6px rgba(255,255,255,0.8)",
-            }}
-          >
-            🪂 VikingFly
-          </h1>
-          <p style={{ fontSize: "clamp(15px, 3.6vw, 19px)", color: "#33506f", margin: "0 0 24px", fontStyle: "italic", textShadow: "0 0 10px rgba(255,255,255,0.95), 0 1px 4px rgba(255,255,255,0.8)" }}>
-            Wo Berge zu Flügeln werden – Walhalla kann warten
-          </p>
-          <nav aria-label="Schnellzugriff" style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
-            <a className="vf-hero-link" href="#flugwetter">🌤 Flugwetter</a>
-            <a className="vf-hero-link" href="/blog">📖 Blog</a>
-            <a className="vf-hero-link" href="/hikeandfly">🥾 Hike &amp; Fly</a>
-            <a className="vf-hero-link" href="/termine">📅 Termine</a>
-          </nav>
-        </header>
-
-        <section id="flugwetter" style={{ scrollMarginTop: 12 }}>
-          <FlugWetter />
-        </section>
-
-        {news && news.length > 0 && (
-          <section style={{ marginBottom: 32, width: "100%" }} aria-label="News und Gedanken">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 14 }}>
-              <h2 style={{ fontSize: 12, fontWeight: "bold", color: AMBER, letterSpacing: 1, margin: 0, textAlign: "left", textShadow: "0 0 8px rgba(255,255,255,0.9)" }}>📰 NEWS &amp; GEDANKEN</h2>
-              {news.length > 1 && (
-                <select value={newsFilter} onChange={(e) => setNewsFilter(e.target.value)} aria-label="News auswählen" style={{ ...auswahl, padding: "8px 10px", fontSize: 12, border: "1px solid #f1d9a8", color: AMBER }}>
-                  <option value="">Alle Artikel</option>
-                  {news.map((n) => (
-                    <option key={n.id} value={n.id}>{n.titel}</option>
-                  ))}
-                </select>
-              )}
+      <section id="island" className="vf-band" style={{ background: "linear-gradient(135deg, #0e2a4a 0%, #13405f 55%, #1d5a6e 100%)", scrollMarginTop: 60 }} aria-labelledby="island-titel">
+        <div className="vf-inner">
+          <div className="vf-kopf">
+            <div>
+              <p className="vf-ueber">Island-Abenteuer</p>
+              <h2 className="vf-h2" id="island-titel">Feuer, Eis und Wind</h2>
+              <p className="vf-lead" style={{ color: "#bcd3e8" }}>Hiken und Fliegen im Land der Vulkane – mit eigener Flugwind-Karte, Stationen und Webcams in Echtzeit.</p>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {sichtbareNews.map((n) => (
-                <NewsKarte key={n.id} n={n} />
-              ))}
-            </div>
-          </section>
-        )}
-
-        <section style={{ width: "100%" }} aria-label="Blog">
-          <div style={{ borderTop: `1px solid ${RAND}`, marginBottom: 16 }} />
-          <h2 style={{ fontSize: 12, fontWeight: "bold", color: GRUEN, letterSpacing: 1, margin: "0 0 14px", textAlign: "left", textShadow: "0 0 8px rgba(255,255,255,0.9)" }}>📖 BLOG</h2>
-          {blog === null && <p style={{ fontSize: 13, color: TEXT2 }}>Lade Beiträge …</p>}
-          {blog && blog.length > 1 && (
-            <div style={{ marginBottom: 14 }}>
-              <select defaultValue="" onChange={(e) => e.target.value && router.push(`/blog/${e.target.value}`)} aria-label="Blog auswählen" style={{ ...auswahl, width: "100%" }}>
-                <option value="">📖 -- Blog auswählen --</option>
-                {blog.map((b) => (
-                  <option key={b.id} value={b.id}>{b.titel}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {(blog ?? []).map((b) => {
-              const bild = blogBild(b);
-              const teaser = sauber(b.teaser);
-              return (
-                <a key={b.id} href={`/blog/${b.id}`} className="vf-karte" style={{ textDecoration: "none", border: `1px solid ${RAND}`, borderRadius: 14, overflow: "hidden", background: "rgba(255,255,255,0.9)", display: "flex", boxShadow: "0 3px 12px rgba(58,110,165,0.08)" }}>
-                  {bild && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={klein(bild, 240)} alt="" loading="lazy" style={{ width: 100, objectFit: "cover", flexShrink: 0, alignSelf: "stretch" }} />
-                  )}
-                  <div style={{ padding: 12, textAlign: "left", minWidth: 0 }}>
-                    <p style={{ margin: "0 0 6px", fontSize: 14, fontWeight: "bold", color: TEXT }}>{b.titel.trim()}</p>
-                    {teaser && (
-                      <p style={{ margin: 0, fontSize: 12, color: TEXT2, lineHeight: 1.5, display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{teaser}</p>
-                    )}
-                  </div>
-                </a>
-              );
-            })}
+            <Link href="/island" className="vf-knopf">🌋 Island entdecken →</Link>
           </div>
-        </section>
+          <div className="vf-raster">
+            {ISLAND.map((i) => (
+              <Link key={i.titel} href="/island" className="vf-karte" style={{ background: "rgba(6,16,30,0.5)" }}>
+                <div className="vf-karte-text" style={{ padding: 22 }}>
+                  <div style={{ fontSize: 36 }} aria-hidden="true">{i.symbol}</div>
+                  <h3 className="vf-karte-titel">{i.titel}</h3>
+                  <p className="vf-karte-meta">{i.text}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
 
-        <footer style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 40, justifyContent: "flex-start", background: "rgba(255,255,255,0.8)", borderRadius: 12, padding: "8px 12px" }}>
-          {[
-            ["Admin", "/admin/termine"], ["H&F Admin", "/admin/hikeandfly"], ["Blog Admin", "/admin/blog"], ["News Admin", "/admin/news"],
-            ["Dashboard Admin", "/admin/dashboard"], ["Einstellungen", "/admin/einstellungen"], ["Upload", "/upload"],
-          ].map(([name, href]) => (
-            <a key={href} href={href} style={{ fontSize: 11, color: "rgba(31,58,90,0.65)", textDecoration: "none" }}>{name}</a>
-          ))}
-        </footer>
-      </div>
+      <Sektion id="events" klasse="vf-band-dunkel" ueber="Events" titel={kommende.length ? "Die nächsten Events" : "Events – Rückblick"} lead={kommende.length ? "Melde dich direkt an – Plätze sind begrenzt." : "Aktuell ist nichts Neues geplant. Hier die letzten Events."} link={{ href: "/termine", text: "Alle Events" }}>
+        {eventsZeigen.length === 0 ? (
+          <div className="vf-leer">Noch keine Events eingetragen.</div>
+        ) : (
+          <div className="vf-raster">
+            {eventsZeigen.map((e) => (
+              <Link key={e.id} href="/termine" className="vf-karte">
+                <KartenBild url={klein(e.bild_url, 640)} symbol="📅" />
+                <div className="vf-karte-text">
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <span className="vf-chip vf-chip-gold">{[e.wochentag, e.datum].filter(Boolean).join(", ")}</span>
+                    {e.abgesagt && <span className="vf-chip" style={{ color: "#ff9a8a", borderColor: "rgba(255,154,138,.4)", background: "rgba(255,154,138,.12)" }}>abgesagt</span>}
+                    {e.vorbei && !e.abgesagt && <span className="vf-chip">vorbei</span>}
+                  </div>
+                  <h3 className="vf-karte-titel">{e.titel.trim()}</h3>
+                  {e.ort && <p className="vf-karte-meta">📍 {e.ort}</p>}
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Sektion>
+
+      {news.length > 0 && (
+        <Sektion id="news" klasse="vf-band-panel" ueber="News" titel="News & Gedanken">
+          <NewsListe eintraege={news} />
+        </Sektion>
+      )}
+
+      <Sektion id="blog" klasse="vf-band-hell" ueber="Blog" titel="Berichte & Erlebnisse" lead="Touren, Hütten und Geschichten aus der Luft." link={{ href: "/blog", text: "Alle Beiträge" }}>
+        {berichte.length === 0 ? (
+          <div className="vf-leer">Noch keine Beiträge.</div>
+        ) : (
+          <div className="vf-raster">
+            {berichte.map((b) => (
+              <Link key={`${b.quelle}-${b.id}`} href={b.href} className="vf-karte">
+                <KartenBild url={klein(b.bild ?? ersteUrl(null), 640)} symbol="📖" />
+                <div className="vf-karte-text">
+                  <h3 className="vf-karte-titel">{b.titel}</h3>
+                  {b.teaser && <p className="vf-karte-meta" style={{ display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{b.teaser}</p>}
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Sektion>
     </main>
   );
 }
