@@ -9,7 +9,7 @@
  */
 export const HERO: {
   videos: { gross: string; mobil?: string }[];
-  modus: "zufall" | "zufall";
+  modus: "reihenfolge" | "zufall";
   poster: string | null;
 } = {
   videos: [
