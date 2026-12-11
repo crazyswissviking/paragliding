@@ -9,14 +9,14 @@
  */
 export const HERO: {
   videos: { gross: string; mobil?: string }[];
-  modus: "reihenfolge" | "zufall";
+  modus: "zufall" | "zufall";
   poster: string | null;
 } = {
   videos: [
     { gross: "/hero/flug1.mp4", mobil: "/hero/flug1-mobil.mp4" },
     { gross: "/hero/flug2.mp4", mobil: "/hero/flug2-mobil.mp4" },
   ],
-  modus: "reihenfolge",
+  modus: "zufall",
   poster: "/hero/poster.jpg",
 };
 
