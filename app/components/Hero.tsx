@@ -1,6 +1,6 @@
 "use client";
 // Kopfbereich der Startseite: Drohnenvideo als Hintergrund (stumm, Schleife), sonst erzeugte Wolken-/Wind-Animation.
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { HERO, TAGLINE } from "../lib/seite";
 import { useMedia } from "../lib/useMedia";
@@ -9,12 +9,34 @@ import HimmelAnimation from "./HimmelAnimation";
 export default function Hero() {
   const wenigBewegung = useMedia("(prefers-reduced-motion: reduce)");
   const handy = useMedia("(max-width: 700px)");
-  const [fehler, setFehler] = useState(false);
+  const gemountet = useMedia("(min-width: 0px)"); // auf dem Server false, im Browser true
+  const [fehlerListe, setFehlerListe] = useState<number[]>([]); // Videos, die nicht abspielbar sind
   const [pausiert, setPausiert] = useState(false);
+  const [start] = useState(() => Math.random()); // nur für Modus «zufall»
+  const [schritt, setSchritt] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  const quelle = handy && HERO.videoMobil ? HERO.videoMobil : HERO.video;
-  const zeigeVideo = !!quelle && !wenigBewegung && !fehler;
+  const n = HERO.videos.length;
+  const zufall = HERO.modus === "zufall" && n > 1;
+  // Reihenfolge der Wiedergabe: fest oder (nach dem Laden im Browser) gemischt ab Zufallsstart.
+  const folge = useMemo(() => {
+    const idx = Array.from({ length: n }, (_, i) => i);
+    if (!zufall) return idx;
+    // deterministisches Mischen anhand der Zufallszahl «start»
+    let z = Math.floor(start * 2 ** 31) || 1;
+    const rnd = () => ((z = (z * 1664525 + 1013904223) % 2 ** 32) / 2 ** 32);
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+    return idx;
+  }, [n, zufall, start]);
+
+  const brauchbar = folge.filter((i) => !fehlerListe.includes(i));
+  const aktuell = brauchbar.length ? brauchbar[schritt % brauchbar.length] : -1;
+  const naechster = brauchbar.length > 1 ? brauchbar[(schritt + 1) % brauchbar.length] : -1;
+  const waehle = (i: number) => (i < 0 ? null : handy && HERO.videos[i].mobil ? HERO.videos[i].mobil! : HERO.videos[i].gross);
+  const quelle = waehle(aktuell);
+  const vorlauf = waehle(naechster);
+  // im Zufallsmodus erst im Browser starten, damit Server und Browser dasselbe darstellen
+  const zeigeVideo = !!quelle && !wenigBewegung && (!zufall || gemountet);
 
   const umschalten = () => {
     const v = videoRef.current;
@@ -30,20 +52,24 @@ export default function Hero() {
   return (
     <section aria-label="VikingFly" style={{ position: "relative", minHeight: "min(100svh, 880px)", height: "100svh", maxHeight: 880, overflow: "hidden", background: "#0a1424", display: "grid", placeItems: "center" }}>
       {zeigeVideo ? (
-        <video
-          ref={videoRef}
-          key={quelle}
-          src={quelle ?? undefined}
-          poster={HERO.poster ?? undefined}
-          autoPlay
-          muted
-          loop
-          playsInline
-          preload="auto"
-          onError={() => setFehler(true)}
-          aria-hidden="true"
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
-        />
+        <>
+          <video
+            ref={videoRef}
+            key={quelle}
+            src={quelle ?? undefined}
+            poster={HERO.poster ?? undefined}
+            autoPlay
+            muted
+            loop={brauchbar.length <= 1}
+            playsInline
+            preload="auto"
+            onEnded={() => setSchritt((s) => s + 1)}
+            onError={() => setFehlerListe((l) => (l.includes(aktuell) ? l : [...l, aktuell]))}
+            aria-hidden="true"
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+          />
+          {vorlauf && <link rel="preload" as="video" href={vorlauf} />}
+        </>
       ) : wenigBewegung && HERO.poster ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={HERO.poster} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />

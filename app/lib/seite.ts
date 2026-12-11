@@ -1,13 +1,20 @@
 // Zentrale Einstellungen der Seite: Hero-Video, Navigation, Farben.
 
 /**
- * Hero-Hintergrund. Drohnenvideo: neue Dateien einfach in public/hero/ ersetzen (gleiche Namen) oder hier andere Pfade eintragen.
- * Ohne Video (video: null) läuft die erzeugte Animation mit Wolken und Windpartikeln.
+ * Hero-Hintergrund mit einem oder mehreren Drohnenvideos.
+ * - Dateien in public/hero/ ablegen und hier eintragen (gross = Desktop, mobil = kleinere Handy-Version, optional).
+ * - modus "reihenfolge": nacheinander abspielen, danach wieder von vorn. "zufall": Start und jede Folge zufällig.
+ * - Mit einem einzigen Video läuft es einfach in Schleife.
+ * - Leere Liste (videos: []) = erzeugte Animation mit Wolken und Windpartikeln.
  */
-export const HERO = {
-  video: "/hero/drohne.mp4" as string | null, // grosse Version (Desktop)
-  videoMobil: "/hero/drohne-mobil.mp4" as string | null, // kleine Version (Handy), optional
-  poster: "/hero/poster.jpg" as string | null,
+export const HERO: {
+  videos: { gross: string; mobil?: string }[];
+  modus: "reihenfolge" | "zufall";
+  poster: string | null;
+} = {
+  videos: [{ gross: "/hero/drohne.mp4", mobil: "/hero/drohne-mobil.mp4" }],
+  modus: "reihenfolge",
+  poster: "/hero/poster.jpg",
 };
 
 export const TAGLINE = "Wo Berge zu Flügeln werden – Walhalla kann warten";
