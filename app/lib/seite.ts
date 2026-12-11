@@ -12,7 +12,10 @@ export const HERO: {
   modus: "reihenfolge" | "zufall";
   poster: string | null;
 } = {
-  videos: [{ gross: "/hero/drohne.mp4", mobil: "/hero/drohne-mobil.mp4" }],
+  videos: [
+    { gross: "/hero/flug1.mp4", mobil: "/hero/flug1-mobil.mp4" },
+    { gross: "/hero/flug2.mp4", mobil: "/hero/flug2-mobil.mp4" },
+  ],
   modus: "reihenfolge",
   poster: "/hero/poster.jpg",
 };
