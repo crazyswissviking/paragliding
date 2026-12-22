@@ -40,7 +40,9 @@ export async function POST(request: Request) {
   else gespeichert = true;
 
   let gesendet = false;
+  let mail = "nicht konfiguriert (ISLAND_ANFRAGE_EMPFAENGER fehlt)";
   const empfaenger = process.env.ISLAND_ANFRAGE_EMPFAENGER;
+  if (empfaenger && !process.env.RESEND_API_KEY) mail = "Fehler: RESEND_API_KEY fehlt";
   if (process.env.RESEND_API_KEY) {
     const resend = new Resend(process.env.RESEND_API_KEY);
     if (empfaenger) {
@@ -53,8 +55,13 @@ export async function POST(request: Request) {
           <p><b>Name:</b> ${esc(name)}<br><b>E-Mail:</b> ${esc(email)}<br><b>Telefon:</b> ${esc(telefon) || "–"}<br><b>Angebot:</b> ${esc(angebot) || "individuell"}<br><b>Personen:</b> ${personen}<br><b>Zeitraum:</b> ${esc(zeitraum) || "–"}</p>
           <p style="white-space:pre-wrap">${esc(nachricht) || "(keine Nachricht)"}</p></div>`,
       });
-      if (r.error) console.error("Island-Anfrage Mail:", r.error.message);
-      else gesendet = true;
+      if (r.error) {
+        mail = `Fehler: ${r.error.message}`;
+        console.error("Island-Anfrage Mail:", r.error.message);
+      } else {
+        gesendet = true;
+        mail = "gesendet";
+      }
     }
     // Bestätigung an die anfragende Person (Fehler hier ist nicht kritisch)
     await resend.emails
@@ -70,5 +77,5 @@ export async function POST(request: Request) {
   }
 
   if (!gespeichert && !gesendet) return NextResponse.json({ fehler: "Die Anfrage konnte gerade nicht gespeichert werden. Bitte versuche es später nochmals." }, { status: 502 });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, gespeichert, mail });
 }

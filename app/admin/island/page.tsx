@@ -67,6 +67,21 @@ function Inhalt() {
     <main style={{ maxWidth: 760, margin: "0 auto", padding: "24px 16px 60px", color: "#fff" }}>
       <h1 style={{ fontSize: 26 }}>🌋 Island-Angebote</h1>
       <p style={{ color: "#aab", fontSize: 14 }}>Anfragen findest du im Supabase-Dashboard in der Tabelle <code>island_anfragen</code>; wenn <code>ISLAND_ANFRAGE_EMPFAENGER</code> gesetzt ist, kommen sie zusätzlich per E-Mail.</p>
+      <button
+        onClick={async () => {
+          setMeldung("Testmail wird gesendet …");
+          try {
+            const r = await fetch("/api/island/testmail", { method: "POST" });
+            const d = (await r.json()) as { text?: string };
+            setMeldung(d.text ?? "Keine Antwort");
+          } catch {
+            setMeldung("Testmail: Server nicht erreichbar");
+          }
+        }}
+        style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.3)", background: "transparent", color: "#fff", cursor: "pointer", marginBottom: 12 }}
+      >
+        ✉️ Testmail für Anfragen senden
+      </button>
       {meldung && <p role="status" style={{ background: "rgba(255,255,255,0.1)", padding: 10, borderRadius: 8 }}>{meldung}</p>}
 
       {!form && <button onClick={() => setForm(leer())} style={{ padding: "10px 16px", borderRadius: 8, border: "none", background: "#3355cc", color: "#fff", fontWeight: "bold", cursor: "pointer" }}>+ Neues Angebot</button>}
