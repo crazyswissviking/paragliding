@@ -29,7 +29,13 @@ function Inhalt() {
 
   const laden = useCallback(async () => {
     const { data, error } = await supabase.from("island_angebote").select("*").order("reihenfolge").order("id");
-    if (error) setMeldung(`Fehler beim Laden: ${error.message} (Wurde supabase/island.sql ausgeführt?)`);
+    if (error) {
+      setMeldung(
+        /failed to fetch|networkerror|load failed/i.test(error.message)
+          ? "Supabase ist von diesem Browser aus nicht erreichbar (Netzwerk, VPN, Adblocker oder Projekt pausiert). Das hat nichts mit island.sql zu tun."
+          : `Fehler beim Laden: ${error.message} (Wurde supabase/island.sql ausgeführt?)`,
+      );
+    }
     else setListe((data as Angebot[]) ?? []);
   }, []);
   useEffect(() => {
