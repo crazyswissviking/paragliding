@@ -1,9 +1,8 @@
 import { Resend } from "resend";
 import { NextResponse } from "next/server";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-
 export async function POST(request: Request) {
+  const resend = new Resend(process.env.RESEND_API_KEY);
   const { name, email, termin, titel, anmeldungId } = await request.json();
 
   const abmeldeLink = `https://vikingfly.ch/termine/abmelden?id=${anmeldungId}`;

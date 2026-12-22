@@ -1,26 +1,74 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --vf-bg: #0a1424;
+  --vf-panel: #101f36;
+  --vf-panel2: #14294a;
+  --vf-linie: rgba(255, 255, 255, 0.12);
+  --vf-text: #e9f1fb;
+  --vf-gedaempft: #9db2cc;
+  --vf-gold: #e3a72f;
+  --vf-himmel: #6cb8ff;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+html { scroll-behavior: smooth; }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--vf-bg);
+  color: var(--vf-text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  margin: 0;
 }
+
+/* Layout-Bausteine der Startseite und Unterseiten */
+.vf-band { padding: 72px 20px; }
+.vf-band-hell { background: linear-gradient(180deg, #0d1b30 0%, #0a1424 100%); }
+.vf-band-dunkel { background: #0a1424; }
+.vf-band-panel { background: linear-gradient(180deg, #112340 0%, #0d1b30 100%); }
+.vf-inner { max-width: 1180px; margin: 0 auto; }
+.vf-kopf { display: flex; align-items: end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
+.vf-ueber { margin: 0 0 6px; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--vf-gold); font-weight: 700; }
+.vf-h2 { margin: 0; font-size: clamp(26px, 4.4vw, 40px); line-height: 1.15; font-weight: 800; letter-spacing: -0.3px; }
+.vf-lead { margin: 10px 0 0; max-width: 640px; color: var(--vf-gedaempft); font-size: 16px; line-height: 1.6; }
+.vf-raster { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.vf-karte {
+  display: flex; flex-direction: column; overflow: hidden; text-decoration: none; color: inherit;
+  background: var(--vf-panel); border: 1px solid var(--vf-linie); border-radius: 16px;
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+a.vf-karte:hover, a.vf-karte:focus-visible { transform: translateY(-4px); border-color: rgba(108, 184, 255, 0.6); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4); }
+.vf-karte-bild { height: 168px; background-size: cover; background-position: center; background-color: #17304f; position: relative; }
+.vf-karte-bild.vf-platzhalter { display: grid; place-items: center; font-size: 46px; background-image: linear-gradient(135deg, #17304f, #1d4a78); }
+.vf-karte-text { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.vf-karte-titel { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; }
+.vf-karte-meta { margin: 0; font-size: 13px; color: var(--vf-gedaempft); line-height: 1.5; }
+.vf-chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(108, 184, 255, 0.14); color: var(--vf-himmel); border: 1px solid rgba(108, 184, 255, 0.28); }
+.vf-chip-gold { background: rgba(227, 167, 47, 0.14); color: var(--vf-gold); border-color: rgba(227, 167, 47, 0.32); }
+.vf-knopf {
+  display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 999px; font-weight: 700; font-size: 14px;
+  text-decoration: none; color: #0a1424; background: var(--vf-gold); border: 1px solid var(--vf-gold); cursor: pointer;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.vf-knopf:hover, .vf-knopf:focus-visible { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(227, 167, 47, 0.35); }
+.vf-knopf-hell { background: rgba(255, 255, 255, 0.1); color: var(--vf-text); border-color: rgba(255, 255, 255, 0.35); backdrop-filter: blur(6px); }
+.vf-knopf-hell:hover { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35); }
+.vf-link { color: var(--vf-himmel); font-weight: 600; font-size: 14px; text-decoration: none; }
+.vf-link:hover { text-decoration: underline; }
+.vf-leer { padding: 28px; border: 1px dashed var(--vf-linie); border-radius: 16px; color: var(--vf-gedaempft); text-align: center; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--vf-himmel); outline-offset: 2px; }
+
+@media (max-width: 640px) { .vf-band { padding: 52px 16px; } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .vf-karte, .vf-knopf { transition: none; }
+  a.vf-karte:hover { transform: none; }
+}
+
+/* Fliesstext (Berichte, News) */
+.vf-text { font-size: 16px; line-height: 1.75; color: #d5e2f1; }
+.vf-text p { margin: 0 0 1em; }
+.vf-text h2, .vf-text h3, .vf-text h4 { color: #fff; margin: 1.4em 0 .5em; line-height: 1.25; }
+.vf-text a { color: var(--vf-himmel); text-decoration: underline; word-break: break-word; }
+.vf-text ul, .vf-text ol { padding-left: 1.3em; margin: 0 0 1em; }
+.vf-text blockquote { margin: 1em 0; padding: .2em 1em; border-left: 3px solid var(--vf-gold); color: var(--vf-gedaempft); }
+.vf-text img { max-width: 100%; border-radius: 12px; }
