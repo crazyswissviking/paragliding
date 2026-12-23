@@ -20,14 +20,13 @@ export const HERO: {
   poster: "/hero/poster.jpg",
 };
 
-export const TAGLINE = "Wo Berge zu Flügeln werden – Walhalla kann warten";
 
-export const NAV: { name: string; href: string }[] = [
-  { name: "Hike & Fly", href: "/hikeandfly" },
-  { name: "Meteo", href: "/meteo" },
-  { name: "Island", href: "/island" },
-  { name: "Events", href: "/termine" },
-  { name: "Blog", href: "/blog" },
+export const NAV: { schluessel: "nav.hikeandfly" | "nav.meteo" | "nav.island" | "nav.events" | "nav.blog"; href: string }[] = [
+  { schluessel: "nav.hikeandfly", href: "/hikeandfly" },
+  { schluessel: "nav.meteo", href: "/meteo" },
+  { schluessel: "nav.island", href: "/island" },
+  { schluessel: "nav.events", href: "/termine" },
+  { schluessel: "nav.blog", href: "/blog" },
 ];
 
 export const FARBE = {

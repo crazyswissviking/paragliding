@@ -5,8 +5,8 @@ import { KartenBild, Sektion } from "./components/start/Bausteine";
 import NewsListe, { type NewsEintrag } from "./components/start/NewsListe";
 import { ersteUrl, klein, ladeBerichte, ladeEvents, ladeTouren, textZuHtml } from "./lib/inhalt";
 import { supabase } from "./supabase";
-
-export const revalidate = 300; // Inhalte alle 5 Minuten neu laden
+import { holeT } from "./lib/i18n/server";
+import type { TextSchluessel } from "./lib/i18n/uebersetzen";
 
 async function ladeNews(): Promise<NewsEintrag[]> {
   try {
@@ -23,21 +23,22 @@ async function ladeNews(): Promise<NewsEintrag[]> {
   }
 }
 
-const METEO = [
-  { symbol: "🌤", titel: "Flugwetter", text: "Wind, Böen und Thermik an den Startplätzen, Meteogramm und Föhn/Bise-Analyse." },
-  { symbol: "🧭", titel: "Windkarte", text: "Alle Messnetze der Schweiz auf einer Karte – mit Druck, Temperatur und Windpfeilen." },
-  { symbol: "🌫", titel: "Nebel-Vorschau", text: "Nebelgrenze, Querschnitt Thunersee und Ampel für Thun, Interlaken und Simmental." },
-  { symbol: "📈", titel: "Emagramm & Lage", text: "Radiosonde Payerne, Druckkarte und Lagebericht von MeteoSchweiz – verständlich erklärt." },
+const METEO: { symbol: string; titel: TextSchluessel; text: TextSchluessel }[] = [
+  { symbol: "🌤", titel: "home.meteo.k1.titel", text: "home.meteo.k1.text" },
+  { symbol: "🧭", titel: "home.meteo.k2.titel", text: "home.meteo.k2.text" },
+  { symbol: "🌫", titel: "home.meteo.k3.titel", text: "home.meteo.k3.text" },
+  { symbol: "📈", titel: "home.meteo.k4.titel", text: "home.meteo.k4.text" },
 ];
 
-const ISLAND = [
-  { symbol: "🥾", titel: "Hike", text: "Zu Fuss durch Lavafelder, Gletscher und heisse Täler." },
-  { symbol: "🪂", titel: "Fly", text: "Fliegen über Vulkanen, Fjorden und Wasserfällen." },
-  { symbol: "🌬", titel: "Meteo", text: "Flugwind-Karte, Stationen und Strassen-Webcams live." },
-  { symbol: "🧳", titel: "Angebote", text: "Touren und Pakete – einfach anfragen." },
+const ISLAND: { symbol: string; titel: TextSchluessel; text: TextSchluessel }[] = [
+  { symbol: "🥾", titel: "home.island.k1.titel", text: "home.island.k1.text" },
+  { symbol: "🪂", titel: "home.island.k2.titel", text: "home.island.k2.text" },
+  { symbol: "🌬", titel: "home.island.k3.titel", text: "home.island.k3.text" },
+  { symbol: "🧳", titel: "home.island.k4.titel", text: "home.island.k4.text" },
 ];
 
 export default async function Startseite() {
+  const { t } = await holeT();
   const [touren, events, berichte, news] = await Promise.all([ladeTouren(3), ladeEvents(), ladeBerichte(3), ladeNews()]);
   const kommende = events.filter((e) => !e.vorbei).slice(0, 3);
   const rueckblick = events.filter((e) => e.vorbei).slice(-3).reverse();
@@ -48,9 +49,9 @@ export default async function Startseite() {
       <Hero />
       <div id="inhalt" />
 
-      <Sektion id="hikeandfly" klasse="vf-band-dunkel" ueber="Hike & Fly" titel="Aufsteigen, abheben, landen" lead="Von der Familienwanderung bis zur SAC-Hütte: Touren mit Startplatz, Landeplatz, Zeitangaben und GPS-Route." link={{ href: "/hikeandfly", text: "Alle Touren" }}>
+      <Sektion id="hikeandfly" klasse="vf-band-dunkel" ueber="Hike & Fly" titel={t("home.hike.titel")} lead={t("home.hike.lead")} link={{ href: "/hikeandfly", text: t("home.hike.link") }}>
         {touren.length === 0 ? (
-          <div className="vf-leer">Die Touren werden gerade geladen. Schau gleich auf der <Link className="vf-link" href="/hikeandfly">Hike &amp; Fly-Seite</Link> vorbei.</div>
+          <div className="vf-leer">{t("home.hike.leer")} <Link className="vf-link" href="/hikeandfly">{t("home.hike.leerLink")}</Link></div>
         ) : (
           <div className="vf-raster">
             {touren.map((t) => (
@@ -71,14 +72,14 @@ export default async function Startseite() {
         )}
       </Sektion>
 
-      <Sektion id="meteo" klasse="vf-band-panel" ueber="Meteo" titel="Das Wetter lesen, bevor du startest" lead="Unsere Wetterwerkzeuge für das Berner Oberland und die ganze Schweiz – alles an einem Ort." link={{ href: "/meteo", text: "Zum Meteo-Bereich" }}>
+      <Sektion id="meteo" klasse="vf-band-panel" ueber={t("nav.meteo")} titel={t("home.meteo.titel")} lead={t("home.meteo.lead")} link={{ href: "/meteo", text: t("home.meteo.link") }}>
         <div className="vf-raster">
           {METEO.map((m) => (
             <Link key={m.titel} href="/meteo" className="vf-karte">
               <div className="vf-karte-text" style={{ padding: 22 }}>
                 <div style={{ fontSize: 38 }} aria-hidden="true">{m.symbol}</div>
-                <h3 className="vf-karte-titel">{m.titel}</h3>
-                <p className="vf-karte-meta">{m.text}</p>
+                <h3 className="vf-karte-titel">{t(m.titel)}</h3>
+                <p className="vf-karte-meta">{t(m.text)}</p>
               </div>
             </Link>
           ))}
@@ -89,19 +90,19 @@ export default async function Startseite() {
         <div className="vf-inner">
           <div className="vf-kopf">
             <div>
-              <p className="vf-ueber">Island-Abenteuer</p>
-              <h2 className="vf-h2" id="island-titel">Feuer, Eis und Wind</h2>
-              <p className="vf-lead" style={{ color: "#bcd3e8" }}>Hiken und Fliegen im Land der Vulkane – mit eigener Flugwind-Karte, Stationen und Webcams in Echtzeit.</p>
+              <p className="vf-ueber">{t("home.island.ueber")}</p>
+              <h2 className="vf-h2" id="island-titel">{t("home.island.titel")}</h2>
+              <p className="vf-lead" style={{ color: "#bcd3e8" }}>{t("home.island.lead")}</p>
             </div>
-            <Link href="/island" className="vf-knopf">🌋 Island entdecken →</Link>
+            <Link href="/island" className="vf-knopf">{t("home.island.knopf")} →</Link>
           </div>
           <div className="vf-raster">
             {ISLAND.map((i) => (
               <Link key={i.titel} href="/island" className="vf-karte" style={{ background: "rgba(6,16,30,0.5)" }}>
                 <div className="vf-karte-text" style={{ padding: 22 }}>
                   <div style={{ fontSize: 36 }} aria-hidden="true">{i.symbol}</div>
-                  <h3 className="vf-karte-titel">{i.titel}</h3>
-                  <p className="vf-karte-meta">{i.text}</p>
+                  <h3 className="vf-karte-titel">{t(i.titel)}</h3>
+                  <p className="vf-karte-meta">{t(i.text)}</p>
                 </div>
               </Link>
             ))}
@@ -109,9 +110,9 @@ export default async function Startseite() {
         </div>
       </section>
 
-      <Sektion id="events" klasse="vf-band-dunkel" ueber="Events" titel={kommende.length ? "Die nächsten Events" : "Events – Rückblick"} lead={kommende.length ? "Melde dich direkt an – Plätze sind begrenzt." : "Aktuell ist nichts Neues geplant. Hier die letzten Events."} link={{ href: "/termine", text: "Alle Events" }}>
+      <Sektion id="events" klasse="vf-band-dunkel" ueber={t("home.events.ueber")} titel={kommende.length ? t("home.events.titelKommend") : t("home.events.titelRueck")} lead={kommende.length ? t("home.events.leadKommend") : t("home.events.leadRueck")} link={{ href: "/termine", text: t("home.events.link") }}>
         {eventsZeigen.length === 0 ? (
-          <div className="vf-leer">Noch keine Events eingetragen.</div>
+          <div className="vf-leer">{t("home.events.leer")}</div>
         ) : (
           <div className="vf-raster">
             {eventsZeigen.map((e) => (
@@ -120,8 +121,8 @@ export default async function Startseite() {
                 <div className="vf-karte-text">
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     <span className="vf-chip vf-chip-gold">{[e.wochentag, e.datum].filter(Boolean).join(", ")}</span>
-                    {e.abgesagt && <span className="vf-chip" style={{ color: "#ff9a8a", borderColor: "rgba(255,154,138,.4)", background: "rgba(255,154,138,.12)" }}>abgesagt</span>}
-                    {e.vorbei && !e.abgesagt && <span className="vf-chip">vorbei</span>}
+                    {e.abgesagt && <span className="vf-chip" style={{ color: "#ff9a8a", borderColor: "rgba(255,154,138,.4)", background: "rgba(255,154,138,.12)" }}>{t("home.events.abgesagt")}</span>}
+                    {e.vorbei && !e.abgesagt && <span className="vf-chip">{t("home.events.vorbei")}</span>}
                   </div>
                   <h3 className="vf-karte-titel">{e.titel.trim()}</h3>
                   {e.ort && <p className="vf-karte-meta">📍 {e.ort}</p>}
@@ -133,14 +134,14 @@ export default async function Startseite() {
       </Sektion>
 
       {news.length > 0 && (
-        <Sektion id="news" klasse="vf-band-panel" ueber="News" titel="News & Gedanken">
+        <Sektion id="news" klasse="vf-band-panel" ueber={t("home.news.ueber")} titel={t("home.news.titel")}>
           <NewsListe eintraege={news} />
         </Sektion>
       )}
 
-      <Sektion id="blog" klasse="vf-band-hell" ueber="Blog" titel="Berichte & Erlebnisse" lead="Touren, Hütten und Geschichten aus der Luft." link={{ href: "/blog", text: "Alle Beiträge" }}>
+      <Sektion id="blog" klasse="vf-band-hell" ueber={t("home.blog.ueber")} titel={t("home.blog.titel")} lead={t("home.blog.lead")} link={{ href: "/blog", text: t("home.blog.link") }}>
         {berichte.length === 0 ? (
-          <div className="vf-leer">Noch keine Beiträge.</div>
+          <div className="vf-leer">{t("home.blog.leer")}</div>
         ) : (
           <div className="vf-raster">
             {berichte.map((b) => (
