@@ -1,41 +1,43 @@
 "use client";
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { supabase } from "../../supabase";
 
 function AbmeldenInhalt() {
   const searchParams = useSearchParams();
-  const id = searchParams.get("id");
+  const code = searchParams.get("code");
   const [anmeldung, setAnmeldung] = useState<{ name: string; termin: string } | null>(null);
   const [status, setStatus] = useState<"laden" | "gefunden" | "abgemeldet" | "fehler">("laden");
 
   useEffect(() => {
     async function laden() {
-      if (!id) { setStatus("fehler"); return; }
-      const { data } = await supabase
-        .from("anmeldungen")
-        .select("name, termin")
-        .eq("id", id)
-        .single();
-      if (data) {
-        setAnmeldung(data);
-        setStatus("gefunden");
-      } else {
+      if (!code) { setStatus("fehler"); return; }
+      try {
+        const r = await fetch(`/api/abmeldung?code=${encodeURIComponent(code)}`, { cache: "no-store" });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          setAnmeldung({ name: d.name, termin: d.termin });
+          setStatus("gefunden");
+        } else {
+          setStatus("fehler");
+        }
+      } catch {
         setStatus("fehler");
       }
     }
     laden();
-  }, [id]);
+  }, [code]);
 
   async function abmelden() {
-    const { error } = await supabase
-      .from("anmeldungen")
-      .delete()
-      .eq("id", id);
-    if (error) {
+    try {
+      const r = await fetch("/api/abmeldung", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      const d = await r.json().catch(() => ({}));
+      setStatus(r.ok && d.ok ? "abgemeldet" : "fehler");
+    } catch {
       setStatus("fehler");
-    } else {
-      setStatus("abgemeldet");
     }
   }
 
@@ -48,7 +50,7 @@ function AbmeldenInhalt() {
 
       {status === "fehler" && (
         <div style={{ padding: "16px", background: "#fdecea", borderRadius: "10px", color: "#c0392b" }}>
-          ❌ Anmeldung nicht gefunden.
+          ❌ Anmeldung nicht gefunden. Der Link ist ungültig oder du bist schon abgemeldet. Bei Fragen melde dich bei VikingFly.
         </div>
       )}
 
