@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
+import { istAdmin } from "../../../lib/admin-sitzung";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ function maskiert(adr: string): string {
 }
 
 export async function POST(request: Request) {
+  if (!(await istAdmin())) return NextResponse.json({ ok: false, text: "Nicht angemeldet. Bitte im Admin-Bereich neu einloggen." }, { status: 401 });
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unbekannt";
   const jetzt = Date.now();
   const liste = (versuche.get(ip) ?? []).filter((t) => jetzt - t < 3600_000);

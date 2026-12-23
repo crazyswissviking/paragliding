@@ -1,8 +1,10 @@
 import { Resend } from "resend";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { istAdmin } from "../../lib/admin-sitzung";
 
 export async function POST(request: Request) {
+  if (!(await istAdmin())) return NextResponse.json({ error: "Nicht angemeldet" }, { status: 401 });
   try {
     const resend = new Resend(process.env.RESEND_API_KEY);
     const supabase = createClient(
