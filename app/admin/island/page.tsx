@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../supabase";
 import PasswortSchutz from "../passwort";
+import { adminFetch } from "../../lib/admin-fetch";
 
 const CLOUD_NAME = "dnfnng4mm";
 const UPLOAD_PRESET = "li5gwyqb";
@@ -77,7 +78,7 @@ function Inhalt() {
         onClick={async () => {
           setMeldung("Testmail wird gesendet …");
           try {
-            const r = await fetch("/api/island/testmail", { method: "POST" });
+            const r = await adminFetch("/api/island/testmail", { method: "POST" });
             const d = (await r.json()) as { text?: string };
             setMeldung(d.text ?? "Keine Antwort");
           } catch {
