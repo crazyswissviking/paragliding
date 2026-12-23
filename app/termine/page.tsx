@@ -35,7 +35,6 @@ type Termin = {
 };
 
 type Anmeldung = {
-  id: number;
   name: string;
   termin: string;
 };
@@ -95,10 +94,13 @@ function TermineInhalt() {
         .sort((a, b) => parseDate(a.datum) - parseDate(b.datum));
       setTermine(sortiert);
 
-      const { data: anmeldungenData } = await supabase
-        .from("anmeldungen")
-        .select("id, name, termin");
-      setAnmeldungen(anmeldungenData || []);
+      try {
+        const r = await fetch("/api/teilnehmer", { cache: "no-store" });
+        const d = await r.json();
+        setAnmeldungen(d.ok ? d.teilnehmer : []);
+      } catch {
+        setAnmeldungen([]);
+      }
     }
     laden();
   }, []);
@@ -263,8 +265,8 @@ function TermineInhalt() {
                     <p style={{ color: "#666", fontSize: "14px", margin: "0" }}>Noch keine Anmeldungen.</p>
                   ) : (
                     <ul style={{ margin: "0", padding: "0 0 0 20px" }}>
-                      {teilnehmer.map((a) => (
-                        <li key={a.id} style={{ fontSize: "15px", marginBottom: "4px", color: "#ddd" }}>{a.name}</li>
+                      {teilnehmer.map((a, i) => (
+                        <li key={i} style={{ fontSize: "15px", marginBottom: "4px", color: "#ddd" }}>{a.name}</li>
                       ))}
                     </ul>
                   )}

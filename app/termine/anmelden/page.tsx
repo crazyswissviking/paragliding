@@ -25,7 +25,8 @@ function AnmeldenInhalt() {
   const [status, setStatus] = useState<"erfolg" | "fehler" | null>(null);
   const [loading, setLoading] = useState(false);
   const [plaetze, setPlaetze] = useState<Record<string, number>>({});
-  const [anmeldungId, setAnmeldungId] = useState<number | null>(null);
+  const [abmeldeCode, setAbmeldeCode] = useState<string | null>(null);
+  const [fehlerText, setFehlerText] = useState("");
 
   useEffect(() => {
     async function laden() {
@@ -37,13 +38,16 @@ function AnmeldenInhalt() {
       const sortiert = (termineData || []).sort((a, b) => parseDate(a.datum) - parseDate(b.datum));
       setTermine(sortiert);
 
-      const { data: anmeldungenData } = await supabase
-        .from("anmeldungen")
-        .select("termin");
+      let anmeldungenData: { termin: string }[] = [];
+      try {
+        const r = await fetch("/api/teilnehmer", { cache: "no-store" });
+        const d = await r.json();
+        if (d.ok) anmeldungenData = d.teilnehmer;
+      } catch {}
 
       const zaehler: Record<string, number> = {};
       sortiert.forEach((t) => (zaehler[`${t.wochentag}, ${t.datum}`] = 0));
-      anmeldungenData?.forEach((a) => {
+      anmeldungenData.forEach((a) => {
         if (zaehler[a.termin] !== undefined) zaehler[a.termin]++;
       });
       setPlaetze(zaehler);
@@ -56,26 +60,26 @@ function AnmeldenInhalt() {
     setLoading(true);
     setStatus(null);
 
-    const { data, error } = await supabase
-      .from("anmeldungen")
-      .insert([{ name, email, termin }])
-      .select();
-
-    if (error) {
-      setStatus("fehler");
-    } else {
-      setAnmeldungId(data?.[0]?.id || null);
-      setStatus("erfolg");
-
-      const titel = termine.find((t) => `${t.wochentag}, ${t.datum}` === termin)?.titel || "";
-      await fetch("/api/bestaetigung", {
+    setFehlerText("");
+    try {
+      const res = await fetch("/api/anmeldung", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, termin, titel, anmeldungId: data?.[0]?.id }),
+        body: JSON.stringify({ name, email, termin }),
       });
-      setName("");
-      setEmail("");
-      setTermin("");
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.ok) {
+        setAbmeldeCode(d.code || null);
+        setStatus("erfolg");
+        setName("");
+        setEmail("");
+        setTermin("");
+      } else {
+        setFehlerText(d.text || "");
+        setStatus("fehler");
+      }
+    } catch {
+      setStatus("fehler");
     }
     setLoading(false);
   }
@@ -165,10 +169,10 @@ function AnmeldenInhalt() {
       {status === "erfolg" && (
         <div style={{ marginTop: "20px", padding: "16px", background: "rgba(45,106,79,0.3)", borderRadius: "10px", color: "#6fcf97", border: "1px solid rgba(111,207,151,0.3)" }}>
           ✅ Anmeldung erfolgreich! Wir freuen uns auf dich.
-          {anmeldungId && (
+          {abmeldeCode && (
             <p style={{ marginTop: "10px", fontSize: "14px" }}>
               Möchtest du dich später abmelden?{" "}
-              <a href={`/termine/abmelden?id=${anmeldungId}`} style={{ color: "#6fcf97", fontWeight: "bold" }}>
+              <a href={`/termine/abmelden?code=${abmeldeCode}`} style={{ color: "#6fcf97", fontWeight: "bold" }}>
                 Abmelde-Link speichern
               </a>
             </p>
@@ -177,7 +181,7 @@ function AnmeldenInhalt() {
       )}
       {status === "fehler" && (
         <div style={{ marginTop: "20px", padding: "16px", background: "rgba(192,57,43,0.3)", borderRadius: "10px", color: "#e74c3c", border: "1px solid rgba(231,76,60,0.3)" }}>
-          ❌ Etwas ist schiefgelaufen. Bitte versuche es nochmals.
+          ❌ {fehlerText || "Etwas ist schiefgelaufen. Bitte versuche es nochmals."}
         </div>
       )}
     </main>
