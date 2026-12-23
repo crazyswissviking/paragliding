@@ -1,10 +1,19 @@
 "use client";
 import { useState, useRef } from "react";
+import PasswortSchutz from "../admin/passwort";
 
 const CLOUD_NAME = "dnfnng4mm";
 const UPLOAD_PRESET = "li5gwyqb";
 
 export default function UploadPage() {
+  return (
+    <PasswortSchutz>
+      <UploadInhalt />
+    </PasswortSchutz>
+  );
+}
+
+function UploadInhalt() {
   const [bilder, setBilder] = useState<{ url: string; name: string }[]>([]);
   const [loading, setLoading] = useState(false);
   const [kopiert, setKopiert] = useState<string | null>(null);

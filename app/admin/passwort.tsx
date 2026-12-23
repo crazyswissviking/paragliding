@@ -1,50 +1,46 @@
 "use client";
 import { useState, useEffect } from "react";
+import { supabase } from "../supabase";
 
+// Admin-Anmeldung über Supabase Auth. Der eigentliche Schutz sitzt in der Datenbank (RLS):
+// Ohne Login darf niemand schreiben, auch wenn jemand diese Oberfläche umgeht.
 export default function PasswortSchutz({ children }: { children: React.ReactNode }) {
+  const [email, setEmail] = useState("");
   const [eingabe, setEingabe] = useState("");
   const [status, setStatus] = useState<"pruefe" | "zu" | "offen">("pruefe");
   const [fehler, setFehler] = useState("");
   const [laeuft, setLaeuft] = useState(false);
 
-  // Der Server entscheidet anhand des httpOnly-Cookies, ob man angemeldet ist.
   useEffect(() => {
     let aktiv = true;
-    fetch("/api/admin/status", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => aktiv && setStatus(d.ok ? "offen" : "zu"))
-      .catch(() => aktiv && setStatus("zu"));
+    supabase.auth.getSession().then(({ data }) => {
+      if (aktiv) setStatus(data.session ? "offen" : "zu");
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_ereignis, session) => {
+      if (aktiv) setStatus(session ? "offen" : "zu");
+    });
     return () => {
       aktiv = false;
+      sub.subscription.unsubscribe();
     };
   }, []);
 
-  async function pruefen() {
-    if (laeuft || !eingabe) return;
+  async function pruefen(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (laeuft || !email || !eingabe) return;
     setLaeuft(true);
     setFehler("");
-    try {
-      const r = await fetch("/api/admin/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ passwort: eingabe }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (r.ok && d.ok) {
-        setEingabe("");
-        setStatus("offen");
-      } else {
-        setFehler(d.text || "Anmeldung fehlgeschlagen");
-      }
-    } catch {
-      setFehler("Keine Verbindung zum Server. Bitte nochmals versuchen.");
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: eingabe });
+    if (error) {
+      setFehler(error.status === 429 ? "Zu viele Versuche. Bitte später nochmals." : "E-Mail oder Passwort falsch");
+    } else {
+      setEingabe("");
     }
     setLaeuft(false);
   }
 
   async function abmelden() {
-    await fetch("/api/admin/logout", { method: "POST" }).catch(() => {});
-    setStatus("zu");
+    await supabase.auth.signOut();
   }
 
   if (status === "pruefe") {
@@ -65,38 +61,22 @@ export default function PasswortSchutz({ children }: { children: React.ReactNode
     );
   }
 
+  const feld = { width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #ddd", fontSize: "16px", marginBottom: "12px" } as const;
   return (
     <main style={{ padding: "40px", fontFamily: "sans-serif", maxWidth: "400px", margin: "100px auto" }}>
       <h1 style={{ fontSize: "24px", marginBottom: "8px" }}>🔒 Admin-Bereich</h1>
-      <p style={{ color: "#888", marginBottom: "24px" }}>Bitte Passwort eingeben</p>
-      <input
-        type="password"
-        value={eingabe}
-        onChange={(e) => setEingabe(e.target.value)}
-        autoComplete="current-password"
-        onKeyDown={(e) => e.key === "Enter" && pruefen()}
-        placeholder="Passwort"
-        style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #ddd", fontSize: "16px", marginBottom: "12px" }}
-      />
-      <button
-        onClick={pruefen}
-        style={{
-          width: "100%",
-          padding: "12px",
-          background: "#3355cc",
-          color: "white",
-          border: "none",
-          borderRadius: "8px",
-          fontSize: "16px",
-          cursor: "pointer",
-          fontWeight: "bold",
-        }}
-      >
-        {laeuft ? "Prüfe …" : "Einloggen"}
-      </button>
-      {fehler && (
-        <p style={{ color: "#c0392b", marginTop: "12px" }}>❌ {fehler}</p>
-      )}
+      <p style={{ color: "#888", marginBottom: "24px" }}>Bitte anmelden</p>
+      <form onSubmit={pruefen}>
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-Mail" autoComplete="username" style={feld} />
+        <input type="password" value={eingabe} onChange={(e) => setEingabe(e.target.value)} placeholder="Passwort" autoComplete="current-password" style={feld} />
+        <button
+          type="submit"
+          style={{ width: "100%", padding: "12px", background: laeuft ? "#888" : "#3355cc", color: "white", border: "none", borderRadius: "8px", fontSize: "16px", cursor: "pointer", fontWeight: "bold" }}
+        >
+          {laeuft ? "Prüfe …" : "Einloggen"}
+        </button>
+      </form>
+      {fehler && <p style={{ color: "#c0392b", marginTop: "12px" }}>❌ {fehler}</p>}
     </main>
   );
 }

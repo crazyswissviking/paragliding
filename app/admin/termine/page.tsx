@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../../supabase";
 import PasswortSchutz from "../passwort";
+import { adminFetch } from "../../lib/admin-fetch";
 import RichTextEditor from "../../components/RichTextEditor";
 
 const CLOUD_NAME = "dnfnng4mm";
@@ -329,7 +330,7 @@ export default function AdminTermine() {
     // Absage-Mails senden falls neu abgesagt
     console.log("neuAbgesagt:", neuAbgesagt, "vorher:", vorher?.abgesagt, "neu:", bearbeiten.abgesagt);
     if (neuAbgesagt) {
-      const res = await fetch("/api/absage", {
+      const res = await adminFetch("/api/absage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
