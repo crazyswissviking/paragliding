@@ -4,8 +4,11 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { NAV } from "../lib/seite";
+import { useT } from "../lib/i18n/client";
+import SpracheUmschalter from "./SpracheUmschalter";
 
 export default function SiteNav() {
+  const { t } = useT();
   const pfad = usePathname();
   const startseite = pfad === "/";
   const [gescrollt, setGescrollt] = useState(false);
@@ -37,8 +40,8 @@ export default function SiteNav() {
         transition: "background .25s ease, border-color .25s ease",
       }}
     >
-      <nav aria-label="Hauptnavigation" style={{ maxWidth: 1180, margin: "0 auto", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
-        <Link href="/" onClick={() => setOffen(false)} style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "#fff" }} aria-label="VikingFly – Startseite">
+      <nav aria-label={t("nav.haupt")} style={{ maxWidth: 1180, margin: "0 auto", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+        <Link href="/" onClick={() => setOffen(false)} style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "#fff" }} aria-label={t("nav.start")}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/vikingfly-logo-klein.webp" alt="" width={42} height={42} style={{ borderRadius: "50%", display: "block" }} />
           <span style={{ fontWeight: 800, fontSize: 19, letterSpacing: 0.5, textShadow: "0 1px 8px rgba(0,0,0,0.5)" }}>VikingFly</span>
@@ -54,19 +57,23 @@ export default function SiteNav() {
                   aria-current={aktiv ? "page" : undefined}
                   style={{ display: "block", padding: "8px 14px", borderRadius: 999, textDecoration: "none", fontSize: 15, fontWeight: 600, color: "#fff", background: aktiv ? "rgba(108,184,255,0.22)" : "transparent", textShadow: durchsichtig ? "0 1px 8px rgba(0,0,0,0.55)" : "none" }}
                 >
-                  {n.name}
+                  {t(n.schluessel)}
                 </Link>
               </li>
             );
           })}
         </ul>
 
+        <div className="vf-nav-desktop" style={{ display: "flex" }}>
+          <SpracheUmschalter />
+        </div>
+
         <button
           type="button"
           className="vf-nav-knopf"
           aria-expanded={offen}
           aria-controls="vf-nav-mobil"
-          aria-label={offen ? "Menü schliessen" : "Menü öffnen"}
+          aria-label={offen ? t("nav.menueSchliessen") : t("nav.menueOeffnen")}
           onClick={() => setOffen((v) => !v)}
           style={{ display: "none", background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.3)", color: "#fff", borderRadius: 10, width: 44, height: 44, fontSize: 22, cursor: "pointer" }}
         >
@@ -79,10 +86,13 @@ export default function SiteNav() {
           {NAV.map((n) => (
             <li key={n.href}>
               <Link href={n.href} onClick={() => setOffen(false)} style={{ display: "block", padding: "13px 14px", borderRadius: 12, textDecoration: "none", color: "#fff", fontSize: 17, fontWeight: 600, background: "rgba(255,255,255,0.06)" }}>
-                {n.name}
+                {t(n.schluessel)}
               </Link>
             </li>
           ))}
+          <li style={{ paddingTop: 8 }}>
+            <SpracheUmschalter gross />
+          </li>
         </ul>
       )}
 

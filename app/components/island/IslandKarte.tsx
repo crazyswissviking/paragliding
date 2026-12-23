@@ -6,6 +6,10 @@ import { AttributionControl, GeoJSONSource, Map as MapLibreMap, NavigationContro
 import type { MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Station, WindRaster, Webcam } from "../../lib/island/daten";
+import { useT } from "../../lib/i18n/client";
+import { FORMAT_LOCALE, type Sprache } from "../../lib/i18n/sprachen";
+import { RICHTUNGEN } from "../../lib/i18n/texte";
+import { uebersetze, type TextSchluessel } from "../../lib/i18n/uebersetzen";
 
 const FARBEN = ["#6fd3a8", "#b6e35f", "#f3df3e", "#f6a03a", "#ef5a3c", "#b23fd6"]; // <3, 3–6, 6–9, 9–13, 13–18, >18 m/s
 const GRENZEN = [3, 6, 9, 13, 18];
@@ -17,8 +21,7 @@ const STIL: string | StyleSpecification = STIL_URL === "leer" ? { version: 8, so
 type Einheit = "ms" | "kmh";
 const umrechnen = (ms: number, e: Einheit) => (e === "kmh" ? ms * 3.6 : ms);
 const text = (ms: number, e: Einheit) => `${Math.round(umrechnen(ms, e))}`;
-const RICHT = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-const richtungWort = (g: number) => RICHT[Math.round((((g % 360) + 360) % 360) / 22.5) % 16];
+const richtungWort = (g: number, sprache: Sprache) => RICHTUNGEN[sprache][Math.round((((g % 360) + 360) % 360) / 22.5) % 16];
 
 // Wind am Punkt (bilinear), null ausserhalb des Rasters
 export function windBei(w: WindRaster, t: number, lat: number, lng: number): { u: number; v: number } | null {
@@ -80,12 +83,14 @@ function el(tag: string, props: Record<string, string> = {}, kinder: (Node | str
   return e;
 }
 
-const stundeLabel = (iso: string) => {
+const stundeLabel = (iso: string, sprache: Sprache) => {
   const d = new Date(`${iso}:00Z`);
-  return d.toLocaleString("de-CH", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+  return d.toLocaleString(FORMAT_LOCALE[sprache], { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 };
 
 export default function IslandKarte() {
+  const { sprache, t: tx } = useT();
+  const spracheRef = useRef<Sprache>(sprache);
   const huelle = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -100,7 +105,7 @@ export default function IslandKarte() {
   const [wind, setWind] = useState<WindRaster | null>(null);
   const [stationen, setStationen] = useState<Station[]>([]);
   const [webcams, setWebcams] = useState<Webcam[]>([]);
-  const [fehler, setFehler] = useState<string[]>([]);
+  const [fehler, setFehler] = useState<TextSchluessel[]>([]);
   const [start, setStart] = useState(0);
   const [t, setT] = useState(0);
   const [einheit, setEinheit] = useState<Einheit>("kmh");
@@ -108,7 +113,7 @@ export default function IslandKarte() {
   const [zeigeStationen, setZeigeStationen] = useState(true);
   const [zeigeKameras, setZeigeKameras] = useState(true);
   const [vollbild, setVollbild] = useState(false);
-  const [karteFehler, setKarteFehler] = useState("");
+  const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
   // Daten laden
   useEffect(() => {
@@ -120,18 +125,18 @@ export default function IslandKarte() {
     };
     Promise.allSettled([hol<WindRaster>("/api/island/wind"), hol<Station[]>("/api/island/stationen"), hol<Webcam[]>("/api/island/webcams")]).then(([w, s, c]) => {
       if (weg) return;
-      const f: string[] = [];
+      const f: TextSchluessel[] = [];
       if (w.status === "fulfilled") {
         const jetzt = new Date().toISOString().slice(0, 13);
         const i = Math.max(0, w.value.zeiten.findIndex((z) => z.slice(0, 13) === jetzt));
         setWind(w.value);
         setStart(i);
         setT(i);
-      } else f.push("Windprognose (Open-Meteo)");
+      } else f.push("karte.quelleWind");
       if (s.status === "fulfilled") setStationen(s.value);
-      else f.push("Wetterstationen (Vegagerðin)");
+      else f.push("karte.quelleStationen");
       if (c.status === "fulfilled") setWebcams(c.value);
-      else f.push("Webcams (Vegagerðin)");
+      else f.push("karte.quelleWebcams");
       setFehler(f);
     });
     return () => {
@@ -154,15 +159,15 @@ export default function IslandKarte() {
     } catch (e) {
       const m = e instanceof Error ? e.message : "";
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setKarteFehler(/webgl/i.test(m) ? "Die Karte braucht WebGL. Bitte aktiviere die Hardwarebeschleunigung in deinem Browser oder probiere einen anderen Browser." : "Die Karte ist gerade nicht verfügbar.");
+      setKarteFehler(/webgl/i.test(m) ? "karte.webgl" : "karte.nichtVerfuegbar");
       return;
     }
     karte.current = map;
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
-    map.addControl(new AttributionControl({ compact: true, customAttribution: 'Wind: <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · Stationen &amp; Webcams: <a href="https://www.vegagerdin.is" target="_blank" rel="noopener noreferrer">Vegagerðin</a>' }));
+    map.addControl(new AttributionControl({ compact: true, customAttribution: `${uebersetze(spracheRef.current, "karte.attrWind")}: <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · ${uebersetze(spracheRef.current, "karte.attrStationen").replace("&", "&amp;")}: <a href="https://www.vegagerdin.is" target="_blank" rel="noopener noreferrer">Vegagerðin</a>` }));
     map.on("error", (e) => {
       const m = e.error?.message ?? "";
-      if (/style|Failed to fetch|NetworkError/i.test(m)) setKarteFehler("Die Basiskarte konnte nicht geladen werden.");
+      if (/style|Failed to fetch|NetworkError/i.test(m)) setKarteFehler("karte.basiskarte");
     });
     map.on("load", () => {
       FARBEN.forEach((f, i) => map.addImage(`pf${i}`, pfeilBild(f), { pixelRatio: 2 }));
@@ -195,15 +200,16 @@ export default function IslandKarte() {
         const f = e.features?.[0];
         if (!f) return;
         const p = f.properties as Record<string, string | number | boolean>;
+        const tt = (k: TextSchluessel, w?: Record<string, string | number>) => uebersetze(spracheRef.current, k, w);
         const zeile = (k: string, v: string) => el("div", {}, [el("span", { style: "color:#5b7491" }, [`${k}: `]), v]);
         const inhalt = el("div", { style: "font:13px/1.5 system-ui,sans-serif;color:#0b1b2e;min-width:170px" }, [
           el("strong", { style: "font-size:14px" }, [String(p.name)]),
-          zeile("Wind", `${text(Number(p.wind), einheitRef.current)} ${einheitRef.current === "kmh" ? "km/h" : "m/s"}${p.hatR ? ` aus ${richtungWort(Number(p.richtung))}` : ""}`),
-          ...(Number(p.boe) >= 0 ? [zeile("Böen", `${text(Number(p.boe), einheitRef.current)} ${einheitRef.current === "kmh" ? "km/h" : "m/s"}`)] : []),
-          ...(Number(p.temp) > -900 ? [zeile("Temperatur", `${Number(p.temp).toFixed(1)} °C`)] : []),
-          ...(Number(p.feuchte) >= 0 ? [zeile("Feuchte", `${Math.round(Number(p.feuchte))} %`)] : []),
-          ...(Number(p.hoehe) >= 0 ? [zeile("Höhe", `${Math.round(Number(p.hoehe))} m`)] : []),
-          ...(p.zeit ? [el("div", { style: "color:#5b7491;font-size:11px;margin-top:4px" }, [`Messung ${stundeLabel(String(p.zeit).slice(0, 16))} Uhr (Islandzeit)`])] : []),
+          zeile(tt("popup.wind"), `${text(Number(p.wind), einheitRef.current)} ${einheitRef.current === "kmh" ? "km/h" : "m/s"}${p.hatR ? ` ${tt("popup.aus")} ${richtungWort(Number(p.richtung), spracheRef.current)}` : ""}`),
+          ...(Number(p.boe) >= 0 ? [zeile(tt("popup.boeen"), `${text(Number(p.boe), einheitRef.current)} ${einheitRef.current === "kmh" ? "km/h" : "m/s"}`)] : []),
+          ...(Number(p.temp) > -900 ? [zeile(tt("popup.temperatur"), `${Number(p.temp).toFixed(1)} °C`)] : []),
+          ...(Number(p.feuchte) >= 0 ? [zeile(tt("popup.feuchte"), `${Math.round(Number(p.feuchte))} %`)] : []),
+          ...(Number(p.hoehe) >= 0 ? [zeile(tt("popup.hoehe"), `${Math.round(Number(p.hoehe))} m`)] : []),
+          ...(p.zeit ? [el("div", { style: "color:#5b7491;font-size:11px;margin-top:4px" }, [tt("popup.messung", { zeit: stundeLabel(String(p.zeit).slice(0, 16), spracheRef.current) })])] : []),
         ]);
         new Popup({ maxWidth: "260px" }).setLngLat(e.lngLat).setDOMContent(inhalt).addTo(map);
       });
@@ -228,7 +234,7 @@ export default function IslandKarte() {
           el("div", { style: "margin-top:6px" }, [bild]),
           beschr,
           ...(knoepfe.length > 1 ? [el("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, knoepfe)] : []),
-          el("div", { style: "color:#5b7491;font-size:11px;margin-top:6px" }, ["Bild: Vegagerðin"]),
+          el("div", { style: "color:#5b7491;font-size:11px;margin-top:6px" }, [uebersetze(spracheRef.current, "popup.bild")]),
         ]);
         new Popup({ maxWidth: "330px" }).setLngLat(e.lngLat).setDOMContent(inhalt).addTo(map);
       });
@@ -244,7 +250,8 @@ export default function IslandKarte() {
   useEffect(() => {
     einheitRef.current = einheit;
     camsRef.current = webcams;
-  }, [einheit, webcams]);
+    spracheRef.current = sprache;
+  }, [einheit, webcams, sprache]);
 
   // Stationen / Webcams in die Karte schreiben
   useEffect(() => {
@@ -348,20 +355,20 @@ export default function IslandKarte() {
   };
 
   const max = wind ? wind.zeiten.length - 1 : 0;
-  const jetztLabel = wind ? stundeLabel(wind.zeiten[t]) : "";
+  const jetztLabel = wind ? stundeLabel(wind.zeiten[t], sprache) : "";
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
 
   return (
     <div ref={huelle} style={{ position: "relative", background: "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)", height: vollbild ? "100vh" : "min(78vh, 720px)", minHeight: 460 }}>
-      <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label="Karte: Wind, Wetterstationen und Webcams in Island" />
+      <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
       <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
 
       <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexWrap: "wrap", gap: 6, maxWidth: "calc(100% - 70px)" }}>
-        <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>🌬 Wind</button>
-        <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>📍 Stationen{stationen.length ? ` (${stationen.length})` : ""}</button>
-        <button type="button" style={knopf(zeigeKameras)} aria-pressed={zeigeKameras} onClick={() => setZeigeKameras((v) => !v)}>📷 Webcams{webcams.length ? ` (${webcams.length})` : ""}</button>
-        <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label="Einheit wechseln">{einheit === "kmh" ? "km/h" : "m/s"}</button>
-        <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? "✕ Vollbild beenden" : "⛶ Vollbild"}</button>
+        <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
+        <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>{tx("karte.stationen")}{stationen.length ? ` (${stationen.length})` : ""}</button>
+        <button type="button" style={knopf(zeigeKameras)} aria-pressed={zeigeKameras} onClick={() => setZeigeKameras((v) => !v)}>{tx("karte.webcams")}{webcams.length ? ` (${webcams.length})` : ""}</button>
+        <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
+        <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
       </div>
 
       {/* Zeitleiste und Legende */}
@@ -369,29 +376,29 @@ export default function IslandKarte() {
         {wind ? (
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }}>
-              <strong>{jetztLabel} Uhr <span style={{ fontWeight: 400, color: "#5b7491" }}>(Islandzeit = UTC, Schweiz +1 h)</span></strong>
-              <button type="button" onClick={() => setT(start)} style={{ ...knopf(t === start), padding: "3px 10px", fontSize: 12 }}>Jetzt</button>
+              <strong>{tx("karte.uhr", { zeit: jetztLabel })} <span style={{ fontWeight: 400, color: "#5b7491" }}>{tx("karte.zeitHinweis")}</span></strong>
+              <button type="button" onClick={() => setT(start)} style={{ ...knopf(t === start), padding: "3px 10px", fontSize: 12 }}>{tx("karte.jetzt")}</button>
             </div>
-            <input type="range" min={start} max={max} step={1} value={t} onChange={(e) => setT(Number(e.target.value))} aria-label="Prognosestunde" style={{ width: "100%", margin: "6px 0 4px" }} />
+            <input type="range" min={start} max={max} step={1} value={t} onChange={(e) => setT(Number(e.target.value))} aria-label={tx("karte.stunde")} style={{ width: "100%", margin: "6px 0 4px" }} />
           </>
         ) : (
-          <div style={{ fontSize: 13, color: "#5b7491" }}>{fehler.length ? "Windprognose nicht verfügbar." : "Windprognose wird geladen …"}</div>
+          <div style={{ fontSize: 13, color: "#5b7491" }}>{fehler.length ? tx("karte.keinWind") : tx("karte.windLaedt")}</div>
         )}
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#33506f", flexWrap: "wrap" }}>
-          <span>Windstärke ({einheit === "kmh" ? "km/h" : "m/s"}):</span>
+          <span>{tx("karte.staerke", { einheit: einheit === "kmh" ? "km/h" : "m/s" })}</span>
           {FARBEN.map((f, i) => (
             <span key={f} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
               <span style={{ width: 14, height: 8, borderRadius: 4, background: f, display: "inline-block" }} />
               {i === 0 ? `<${text(GRENZEN[0], einheit)}` : i === FARBEN.length - 1 ? `>${text(GRENZEN[i - 1], einheit)}` : `${text(GRENZEN[i - 1], einheit)}–${text(GRENZEN[i], einheit)}`}
             </span>
           ))}
-          <span style={{ marginLeft: "auto" }}>Pfeile: Messwerte jetzt · Partikel: Prognose</span>
+          <span style={{ marginLeft: "auto" }}>{tx("karte.legende")}</span>
         </div>
       </div>
 
       {(fehler.length > 0 || karteFehler) && (
         <div role="status" style={{ position: "absolute", top: "42%", left: 10, right: 10, background: "rgba(255,244,230,0.97)", color: "#8a4b00", border: "1px solid #f1d0a0", borderRadius: 10, padding: "8px 12px", fontSize: 12 }}>
-          {karteFehler || `Nicht erreichbar: ${fehler.join(", ")}.`}
+          {karteFehler ? tx(karteFehler) : tx("karte.nichtErreichbar", { liste: fehler.map((k) => tx(k)).join(", ") })}
         </div>
       )}
     </div>

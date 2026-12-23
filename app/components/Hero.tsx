@@ -2,11 +2,13 @@
 // Kopfbereich der Startseite: Drohnenvideo als Hintergrund (stumm, Schleife), sonst erzeugte Wolken-/Wind-Animation.
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { HERO, TAGLINE } from "../lib/seite";
+import { HERO } from "../lib/seite";
+import { useT } from "../lib/i18n/client";
 import { useMedia } from "../lib/useMedia";
 import HimmelAnimation from "./HimmelAnimation";
 
 export default function Hero() {
+  const { t } = useT();
   const wenigBewegung = useMedia("(prefers-reduced-motion: reduce)");
   const handy = useMedia("(max-width: 700px)");
   const gemountet = useMedia("(min-width: 0px)"); // auf dem Server false, im Browser true
@@ -82,26 +84,26 @@ export default function Hero() {
 
       <div style={{ position: "relative", zIndex: 2, textAlign: "center", padding: "90px 20px 70px", maxWidth: 900 }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/vikingfly-logo.webp" alt="VikingFly Logo: Wikingerhelm, Gleitschirm und Berg im Schild" width={132} height={132} style={{ width: "clamp(96px, 16vw, 132px)", height: "auto", borderRadius: "50%", boxShadow: "0 10px 40px rgba(0,0,0,0.5)", marginBottom: 18, display: "block", marginInline: "auto" }} />
+        <img src="/vikingfly-logo.webp" alt={t("hero.logoAlt")} width={132} height={132} style={{ width: "clamp(96px, 16vw, 132px)", height: "auto", borderRadius: "50%", boxShadow: "0 10px 40px rgba(0,0,0,0.5)", marginBottom: 18, display: "block", marginInline: "auto" }} />
         <h1 style={{ margin: 0, fontSize: "clamp(42px, 9vw, 84px)", lineHeight: 1.02, fontWeight: 900, letterSpacing: 1, color: "#fff", textShadow: "0 3px 24px rgba(0,0,0,0.55)" }}>VikingFly</h1>
-        <p style={{ margin: "16px auto 30px", maxWidth: 640, fontSize: "clamp(17px, 3.2vw, 24px)", lineHeight: 1.4, color: "#f2f7fd", fontStyle: "italic", textShadow: "0 2px 14px rgba(0,0,0,0.65)" }}>{TAGLINE}</p>
+        <p style={{ margin: "16px auto 30px", maxWidth: 640, fontSize: "clamp(17px, 3.2vw, 24px)", lineHeight: 1.4, color: "#f2f7fd", fontStyle: "italic", textShadow: "0 2px 14px rgba(0,0,0,0.65)" }}>{t("tagline")}</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "center" }}>
-          <Link className="vf-knopf" href="/hikeandfly">🥾 Hike &amp; Fly entdecken</Link>
-          <Link className="vf-knopf vf-knopf-hell" href="/island">🌋 Island-Abenteuer</Link>
-          <Link className="vf-knopf vf-knopf-hell" href="/meteo">🌤 Meteo</Link>
+          <Link className="vf-knopf" href="/hikeandfly">{t("hero.hikeandfly")}</Link>
+          <Link className="vf-knopf vf-knopf-hell" href="/island">{t("hero.island")}</Link>
+          <Link className="vf-knopf vf-knopf-hell" href="/meteo">{t("hero.meteo")}</Link>
         </div>
       </div>
 
-      <a href="#inhalt" aria-label="Zum Inhalt scrollen" style={{ position: "absolute", bottom: 18, left: "50%", transform: "translateX(-50%)", zIndex: 2, color: "#fff", textDecoration: "none", fontSize: 26, opacity: 0.85 }}>⌄</a>
+      <a href="#inhalt" aria-label={t("hero.scroll")} style={{ position: "absolute", bottom: 18, left: "50%", transform: "translateX(-50%)", zIndex: 2, color: "#fff", textDecoration: "none", fontSize: 26, opacity: 0.85 }}>⌄</a>
 
       {zeigeVideo && (
         <button
           type="button"
           onClick={umschalten}
-          aria-label={pausiert ? "Hintergrundvideo abspielen" : "Hintergrundvideo pausieren"}
+          aria-label={pausiert ? t("hero.videoAbspielen") : t("hero.videoPausieren")}
           style={{ position: "absolute", right: 16, bottom: 16, zIndex: 3, background: "rgba(0,0,0,0.45)", color: "#fff", border: "1px solid rgba(255,255,255,0.4)", borderRadius: 999, padding: "6px 12px", fontSize: 12, cursor: "pointer" }}
         >
-          {pausiert ? "▶ Video" : "⏸ Video"}
+          {pausiert ? t("hero.videoKnopfPlay") : t("hero.videoKnopfPause")}
         </button>
       )}
     </section>

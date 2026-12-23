@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { NAV, TAGLINE } from "../lib/seite";
+import { NAV } from "../lib/seite";
+import { holeT } from "../lib/i18n/server";
 
 const ADMIN: [string, string][] = [
   ["Events", "/admin/termine"],
@@ -12,7 +13,8 @@ const ADMIN: [string, string][] = [
   ["Upload", "/upload"],
 ];
 
-export default function SiteFooter() {
+export default async function SiteFooter() {
+  const { t } = await holeT();
   return (
     <footer style={{ background: "#060e1b", borderTop: "1px solid rgba(255,255,255,0.1)", padding: "40px 20px 28px", color: "#9db2cc" }}>
       <div style={{ maxWidth: 1180, margin: "0 auto", display: "grid", gap: 28, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
@@ -22,20 +24,20 @@ export default function SiteFooter() {
             <img src="/vikingfly-logo-klein.webp" alt="" width={40} height={40} style={{ borderRadius: "50%" }} />
             VikingFly
           </div>
-          <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.6, fontStyle: "italic" }}>{TAGLINE}</p>
+          <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.6, fontStyle: "italic" }}>{t("tagline")}</p>
         </div>
-        <nav aria-label="Seiten">
-          <div style={{ fontSize: 12, letterSpacing: 2, textTransform: "uppercase", color: "#e3a72f", fontWeight: 700, marginBottom: 10 }}>Entdecken</div>
+        <nav aria-label={t("footer.seiten")}>
+          <div style={{ fontSize: 12, letterSpacing: 2, textTransform: "uppercase", color: "#e3a72f", fontWeight: 700, marginBottom: 10 }}>{t("footer.entdecken")}</div>
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
             {NAV.map((n) => (
               <li key={n.href}>
-                <Link href={n.href} style={{ color: "#c9d8ea", textDecoration: "none", fontSize: 14 }}>{n.name}</Link>
+                <Link href={n.href} style={{ color: "#c9d8ea", textDecoration: "none", fontSize: 14 }}>{t(n.schluessel)}</Link>
               </li>
             ))}
           </ul>
         </nav>
-        <nav aria-label="Verwaltung">
-          <div style={{ fontSize: 12, letterSpacing: 2, textTransform: "uppercase", color: "#e3a72f", fontWeight: 700, marginBottom: 10 }}>Verwaltung</div>
+        <nav aria-label={t("footer.verwaltung")}>
+          <div style={{ fontSize: 12, letterSpacing: 2, textTransform: "uppercase", color: "#e3a72f", fontWeight: 700, marginBottom: 10 }}>{t("footer.verwaltung")}</div>
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "6px 14px" }}>
             {ADMIN.map(([name, href]) => (
               <li key={href}>
@@ -46,7 +48,7 @@ export default function SiteFooter() {
         </nav>
       </div>
       <p style={{ maxWidth: 1180, margin: "26px auto 0", fontSize: 12, color: "#62768f" }}>
-        © {new Date().getFullYear()} VikingFly · Wetterdaten: MeteoSchweiz, Open-Meteo, Vegagerðin, Wetterstationen der Messnetze
+        © {new Date().getFullYear()} VikingFly · {t("footer.daten")}
       </p>
     </footer>
   );

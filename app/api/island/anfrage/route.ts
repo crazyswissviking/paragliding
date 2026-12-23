@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { supabase } from "../../../supabase";
+import { STANDARD, istSprache, type Sprache } from "../../../lib/i18n/sprachen";
+import { uebersetze, type TextSchluessel } from "../../../lib/i18n/uebersetzen";
 
 export const dynamic = "force-dynamic";
 
@@ -22,17 +24,19 @@ export async function POST(request: Request) {
   try {
     d = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ fehler: "Ungültige Anfrage" }, { status: 400 });
+    return NextResponse.json({ fehler: uebersetze(STANDARD, "api.ungueltig") }, { status: 400 });
   }
+  const sprache: Sprache = istSprache(d.sprache) ? d.sprache : STANDARD;
+  const t = (k: TextSchluessel, w?: Record<string, string | number>) => uebersetze(sprache, k, w);
   if (kurz(d.website, 100)) return NextResponse.json({ ok: true }); // Honigtopf: Roboter stillschweigend ignorieren
 
   const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unbekannt";
-  if (zuViele(ip)) return NextResponse.json({ fehler: "Zu viele Anfragen. Bitte versuche es später nochmals." }, { status: 429 });
+  if (zuViele(ip)) return NextResponse.json({ fehler: t("api.zuViele") }, { status: 429 });
 
   const name = kurz(d.name, 120), email = kurz(d.email, 200), telefon = kurz(d.telefon, 40), angebot = kurz(d.angebot, 200), zeitraum = kurz(d.zeitraum, 120), nachricht = kurz(d.nachricht, 3000);
   const personen = Math.min(50, Math.max(1, Number(d.personen) || 1));
-  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ fehler: "Bitte Name und gültige E-Mail-Adresse angeben." }, { status: 400 });
-  if (!d.einwilligung) return NextResponse.json({ fehler: "Bitte stimme der Speicherung deiner Angaben zu." }, { status: 400 });
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ fehler: t("api.nameEmail") }, { status: 400 });
+  if (!d.einwilligung) return NextResponse.json({ fehler: t("api.einwilligung") }, { status: 400 });
 
   let gespeichert = false;
   const { error } = await supabase.from("island_anfragen").insert({ name, email, telefon, angebot, personen, zeitraum, nachricht });
@@ -52,7 +56,7 @@ export async function POST(request: Request) {
         replyTo: email,
         subject: `Island-Anfrage von ${name}${angebot ? ` – ${angebot}` : ""}`,
         html: `<div style="font-family:sans-serif;max-width:560px"><h2>🌋 Neue Island-Anfrage</h2>
-          <p><b>Name:</b> ${esc(name)}<br><b>E-Mail:</b> ${esc(email)}<br><b>Telefon:</b> ${esc(telefon) || "–"}<br><b>Angebot:</b> ${esc(angebot) || "individuell"}<br><b>Personen:</b> ${personen}<br><b>Zeitraum:</b> ${esc(zeitraum) || "–"}</p>
+          <p><b>Name:</b> ${esc(name)}<br><b>E-Mail:</b> ${esc(email)}<br><b>Telefon:</b> ${esc(telefon) || "–"}<br><b>Angebot:</b> ${esc(angebot) || "individuell"}<br><b>Personen:</b> ${personen}<br><b>Zeitraum:</b> ${esc(zeitraum) || "–"}<br><b>Sprache:</b> ${sprache.toUpperCase()}</p>
           <p style="white-space:pre-wrap">${esc(nachricht) || "(keine Nachricht)"}</p></div>`,
       });
       if (r.error) {
@@ -68,14 +72,14 @@ export async function POST(request: Request) {
       .send({
         from: "VikingFly <noreply@vikingfly.ch>",
         to: email,
-        subject: "Deine Island-Anfrage bei VikingFly",
-        html: `<div style="font-family:sans-serif;max-width:520px"><h2 style="color:#2f78c6">🪂 VikingFly</h2><p>Hallo ${esc(name)}</p>
-          <p>Danke für deine Anfrage${angebot ? ` zu «${esc(angebot)}»` : ""}. Wir melden uns so schnell wie möglich bei dir.</p>
-          <p style="color:#888;font-size:13px">VikingFly – Wo Berge zu Flügeln werden</p></div>`,
+        subject: t("mail.betreff"),
+        html: `<div style="font-family:sans-serif;max-width:520px"><h2 style="color:#2f78c6">🪂 VikingFly</h2><p>${esc(t("mail.hallo", { name }))}</p>
+          <p>${t("mail.danke", { angebot: angebot ? esc(t("mail.zu", { angebot })) : "" })}</p>
+          <p style="color:#888;font-size:13px">VikingFly – ${t("tagline").split(" – ")[0]}</p></div>`,
       })
       .catch(() => null);
   }
 
-  if (!gespeichert && !gesendet) return NextResponse.json({ fehler: "Die Anfrage konnte gerade nicht gespeichert werden. Bitte versuche es später nochmals." }, { status: 502 });
+  if (!gespeichert && !gesendet) return NextResponse.json({ fehler: t("api.nichtGespeichert") }, { status: 502 });
   return NextResponse.json({ ok: true, gespeichert, mail });
 }
