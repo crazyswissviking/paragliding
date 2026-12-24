@@ -14,6 +14,7 @@ export type WindRaster = {
   u: number[][]; // je Zeitpunkt: ny*nx Werte (m/s, nach Osten), Zeile 0 = Süden
   v: number[][]; // m/s, nach Norden
   boe: number[][]; // Böen m/s
+  regen?: number[][]; // Niederschlag mm/h (Regen und Schnee, Modell), je Zeitpunkt ny*nx Werte
 };
 
 export type Station = { id: number; name: string; lat: number; lng: number; hoehe: number | null; wind: number; boe: number | null; richtung: number | null; temp: number | null; feuchte: number | null; zeit: string | null; quelle?: "vg" | "vedur" };
@@ -32,7 +33,7 @@ export function gitterPunkte(): { lat: number[]; lng: number[]; ny: number; nx: 
   return { lat: lats, lng: lngs, ny, nx };
 }
 
-type OmEintrag = { hourly?: { time?: string[]; wind_speed_10m?: (number | null)[]; wind_direction_10m?: (number | null)[]; wind_gusts_10m?: (number | null)[] } };
+type OmEintrag = { hourly?: { time?: string[]; wind_speed_10m?: (number | null)[]; wind_direction_10m?: (number | null)[]; wind_gusts_10m?: (number | null)[]; precipitation?: (number | null)[] } };
 
 export function parseWind(roh: unknown, abgerufen = new Date().toISOString()): WindRaster {
   const g = gitterPunkte();
@@ -43,6 +44,7 @@ export function parseWind(roh: unknown, abgerufen = new Date().toISOString()): W
   const u: number[][] = zeiten.map(() => new Array(g.lat.length).fill(0));
   const v: number[][] = zeiten.map(() => new Array(g.lat.length).fill(0));
   const boe: number[][] = zeiten.map(() => new Array(g.lat.length).fill(0));
+  const regen: number[][] = zeiten.map(() => new Array(g.lat.length).fill(0));
   const r1 = (x: number) => Math.round(x * 10) / 10;
   liste.forEach((e, k) => {
     const h = e.hourly;
@@ -56,14 +58,16 @@ export function parseWind(roh: unknown, abgerufen = new Date().toISOString()): W
         v[t][k] = r1(-f * Math.cos(rad));
       }
       boe[t][k] = typeof b === "number" ? r1(b) : 0;
+      const n = h?.precipitation?.[t];
+      regen[t][k] = typeof n === "number" ? r1(Math.max(0, n)) : 0;
     });
   });
-  return { abgerufen, zeiten, lat0: GITTER.lat0, lng0: GITTER.lng0, dlat: GITTER.dlat, dlng: GITTER.dlng, ny: g.ny, nx: g.nx, u, v, boe };
+  return { abgerufen, zeiten, lat0: GITTER.lat0, lng0: GITTER.lng0, dlat: GITTER.dlat, dlng: GITTER.dlng, ny: g.ny, nx: g.nx, u, v, boe, regen };
 }
 
 export function windUrl(): string {
   const g = gitterPunkte();
-  return `https://api.open-meteo.com/v1/forecast?latitude=${g.lat.join(",")}&longitude=${g.lng.join(",")}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=2&timezone=GMT`;
+  return `https://api.open-meteo.com/v1/forecast?latitude=${g.lat.join(",")}&longitude=${g.lng.join(",")}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation&wind_speed_unit=ms&forecast_days=2&timezone=GMT`;
 }
 
 type VgStation = { Nr?: number; Nafn?: string; Breidd?: number; Lengd?: number; Haed?: number | null; Vindhradi?: number | null; Vindhvida?: number | null; Vindatt?: number | null; Hiti?: number | null; Raki?: number | null; Dags?: string | null };
