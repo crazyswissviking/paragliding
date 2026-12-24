@@ -184,6 +184,7 @@ export const TEXTE = {
   ),
   "island.quelle.vedur": s("Isländischer Wetterdienst: Prognosen, Warnungen, Messwerte", "Icelandic Met Office: forecasts, warnings, measurements", "Veðurstofa Íslands: spár, viðvaranir, mælingar"),
   "island.quelle.umferdin": s("Strassenzustand, Sperrungen und Webcams", "Road conditions, closures and webcams", "Færð á vegum, lokanir og vefmyndavélar"),
+  "island.quelle.pixweather": s("Solarbetriebene Wetter- und Kamerastationen mit Livekarte", "Solar-powered weather and camera stations with a live map", "Sólknúnar veður- og myndavélastöðvar með kortayfirliti"),
   "island.quelle.safetravel": s("Sicherheitsinfos und Reisemeldung für Island", "Safety information and travel plan for Iceland", "Öryggisupplýsingar og ferðaáætlun fyrir Ísland"),
   "island.hinweis": s(
     "Hinweis: Windprognose und Stationswerte ersetzen keine eigene Beurteilung vor Ort. Geflogen wird nur bei passenden Bedingungen.",

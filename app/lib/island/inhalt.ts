@@ -3,9 +3,10 @@ import { supabase } from "../../supabase";
 
 export type Angebot = { id: number; titel: string; beschreibung: string | null; kategorie: string | null; dauer: string | null; preis: string | null; bild_url: string | null };
 
-export const QUELLEN: { name: string; href: string; text: "island.quelle.vedur" | "island.quelle.umferdin" | "island.quelle.safetravel" }[] = [
+export const QUELLEN: { name: string; href: string; text: "island.quelle.vedur" | "island.quelle.umferdin" | "island.quelle.safetravel" | "island.quelle.pixweather" }[] = [
   { name: "vedur.is", href: "https://vedur.is", text: "island.quelle.vedur" },
   { name: "umferdin.is", href: "https://umferdin.is", text: "island.quelle.umferdin" },
+  { name: "PIXWeather", href: "https://stations.pixweather.io", text: "island.quelle.pixweather" },
   { name: "safetravel.is", href: "https://safetravel.is", text: "island.quelle.safetravel" },
 ];
 
