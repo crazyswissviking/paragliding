@@ -254,6 +254,7 @@ export const TEXTE = {
   "karte.zeitHinweis": s("(Islandzeit = UTC, Schweiz +1 h)", "(Iceland time = UTC, Switzerland +1 h)", "(íslenskur tími = UTC, Sviss +1 klst.)"),
   "karte.uhr": s("{zeit} Uhr", "{zeit}", "kl. {zeit}"),
   "karte.jetzt": s("Jetzt", "Now", "Núna"),
+  "karte.zeitleiste": s("🕒 Zeitleiste", "🕒 Timeline", "🕒 Tímalína"),
   "karte.stunde": s("Prognosestunde", "Forecast hour", "Spáklukkustund"),
   "karte.keinWind": s("Windprognose nicht verfügbar.", "Wind forecast not available.", "Vindaspá ekki tiltæk."),
   "karte.windLaedt": s("Windprognose wird geladen …", "Loading wind forecast …", "Hleð vindaspá …"),
