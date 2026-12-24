@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import AnfrageFormular from "../components/island/AnfrageFormular";
-import IslandKarteLaden from "../components/island/IslandKarteLaden";
+import MeteoBereich from "../components/island/MeteoBereich";
 import { KartenBild } from "../components/start/Bausteine";
 import { klein } from "../lib/inhalt";
-import { QUELLEN, ladeAngebote } from "../lib/island/inhalt";
+import { ladeAngebote } from "../lib/island/inhalt";
 import { holeT } from "../lib/i18n/server";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -59,31 +59,7 @@ export default async function IslandSeite() {
       <Block id="hike" ueber={t("island.hike.ueber")} titel={t("island.hike.titel")} text={t("island.hike.text")} punkte={[t("island.hike.p1"), t("island.hike.p2"), t("island.hike.p3")]} klasse="vf-band-dunkel" />
       <Block id="fly" ueber={t("island.fly.ueber")} titel={t("island.fly.titel")} text={t("island.fly.text")} punkte={[t("island.fly.p1"), t("island.fly.p2"), t("island.fly.p3")]} klasse="vf-band-panel" />
 
-      <section id="meteo" className="vf-band vf-band-dunkel" aria-labelledby="meteo-t" style={{ scrollMarginTop: 60 }}>
-        <div className="vf-inner">
-          <div className="vf-kopf">
-            <div>
-              <p className="vf-ueber">{t("island.meteo.ueber")}</p>
-              <h2 className="vf-h2" id="meteo-t">{t("island.meteo.titel")}</h2>
-              <p className="vf-lead">{t("island.meteo.text")}</p>
-            </div>
-          </div>
-          <IslandKarteLaden />
-          <ul style={{ listStyle: "none", margin: "20px 0 0", padding: 0, display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-            {QUELLEN.map((q) => (
-              <li key={q.href}>
-                <a href={q.href} target="_blank" rel="noopener noreferrer" className="vf-karte" style={{ padding: "14px 16px", textDecoration: "none" }}>
-                  <strong style={{ color: "#6cb8ff" }}>{q.name} ↗</strong>
-                  <span className="vf-karte-meta">{t(q.text)}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-          <p className="vf-karte-meta" style={{ marginTop: 14 }}>
-            {t("island.hinweis")}
-          </p>
-        </div>
-      </section>
+      <MeteoBereich />
 
       <section id="angebote" className="vf-band vf-band-panel" aria-labelledby="angebote-t" style={{ scrollMarginTop: 60 }}>
         <div className="vf-inner">
