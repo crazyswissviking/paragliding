@@ -6,6 +6,7 @@ import { AttributionControl, GeoJSONSource, Map as MapLibreMap, NavigationContro
 import type { MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Station, WindRaster, Webcam } from "../../lib/island/daten";
+import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
 import { useT } from "../../lib/i18n/client";
 import { FORMAT_LOCALE, type Sprache } from "../../lib/i18n/sprachen";
 import { RICHTUNGEN } from "../../lib/i18n/texte";
@@ -94,6 +95,7 @@ export default function IslandKarte() {
   const huelle = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const regenCanvas = useRef<HTMLCanvasElement>(null);
   const karte = useRef<MapLibreMap | null>(null);
   const windRef = useRef<WindRaster | null>(null);
   const tRef = useRef(0);
@@ -113,6 +115,7 @@ export default function IslandKarte() {
   const [zeigeStationen, setZeigeStationen] = useState(true);
   const [zeigeKameras, setZeigeKameras] = useState(true);
   const [zeigeZeit, setZeigeZeit] = useState(true);
+  const [zeigeRegen, setZeigeRegen] = useState(false);
   const [vollbild, setVollbild] = useState(false);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
@@ -274,6 +277,59 @@ export default function IslandKarte() {
     m.setLayoutProperty("webcams", "visibility", zeigeKameras ? "visible" : "none");
   }, [bereit, zeigeStationen, zeigeKameras]);
 
+  // Niederschlag: Farbfläche aus dem Modellraster (gleiche Stunde wie die Windprognose)
+  useEffect(() => {
+    const cv = regenCanvas.current;
+    const m = karte.current;
+    if (!cv || !m || !bereit) return;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    if (!zeigeRegen || !wind?.regen) {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      return;
+    }
+    const ZELLE = 8;
+    const klein = document.createElement("canvas");
+    const kctx = klein.getContext("2d");
+    if (!kctx) return;
+    let raf = 0;
+    const zeichne = () => {
+      const w = cv.clientWidth, h = cv.clientHeight;
+      if (!w || !h) return;
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      const sp = Math.ceil(w / ZELLE), ze = Math.ceil(h / ZELLE);
+      klein.width = sp; klein.height = ze;
+      const bild = kctx.createImageData(sp, ze);
+      for (let y = 0; y < ze; y++) {
+        for (let x = 0; x < sp; x++) {
+          const ll = m.unproject([x * ZELLE + ZELLE / 2, y * ZELLE + ZELLE / 2]);
+          const mm = regenBei(wind, t, ll.lat, ll.lng);
+          const c = mm == null ? null : regenFarbe(mm);
+          if (!c) continue;
+          const i = (y * sp + x) * 4;
+          bild.data[i] = c[0]; bild.data[i + 1] = c[1]; bild.data[i + 2] = c[2]; bild.data[i + 3] = Math.round(c[3] * 255);
+        }
+      }
+      kctx.putImageData(bild, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(klein, 0, 0, sp, ze, 0, 0, sp * ZELLE, ze * ZELLE);
+    };
+    const plane = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(zeichne); };
+    plane();
+    m.on("move", plane);
+    m.on("resize", plane);
+    const ro = new ResizeObserver(plane);
+    ro.observe(cv);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      m.off("move", plane);
+      m.off("resize", plane);
+    };
+  }, [bereit, wind, t, zeigeRegen]);
+
   // Windpartikel
   useEffect(() => {
     const cv = canvas.current;
@@ -363,10 +419,14 @@ export default function IslandKarte() {
   return (
     <div ref={huelle} style={{ position: "relative", background: "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)", height: vollbild ? "100vh" : "min(78vh, 720px)", minHeight: 460 }}>
       <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
+      <canvas ref={regenCanvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
       <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
 
       <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexWrap: "wrap", gap: 6, maxWidth: "calc(100% - 70px)" }}>
         <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
+        {wind?.regen && (
+          <button type="button" style={knopf(zeigeRegen)} aria-pressed={zeigeRegen} onClick={() => setZeigeRegen((v) => !v)}>{tx("karte.regen")}</button>
+        )}
         <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>{tx("karte.stationen")}{stationen.length ? ` (${stationen.length})` : ""}</button>
         <button type="button" style={knopf(zeigeKameras)} aria-pressed={zeigeKameras} onClick={() => setZeigeKameras((v) => !v)}>{tx("karte.webcams")}{webcams.length ? ` (${webcams.length})` : ""}</button>
         <button
@@ -408,6 +468,20 @@ export default function IslandKarte() {
           ))}
           <span style={{ marginLeft: "auto" }}>{tx("karte.legende")}</span>
         </div>
+        {zeigeRegen && wind?.regen && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#33506f", flexWrap: "wrap", marginTop: 4 }}>
+            <span>{tx("karte.regenLegende")}</span>
+            {REGEN_LEGENDE.map((mm, i) => {
+              const c = regenFarbe(mm) ?? [0, 0, 0, 0];
+              return (
+                <span key={mm} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <span style={{ width: 14, height: 8, borderRadius: 4, background: `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${Math.min(1, c[3] + 0.25)})`, display: "inline-block" }} />
+                  {i === REGEN_LEGENDE.length - 1 ? `>${mm}` : `${mm}–${REGEN_LEGENDE[i + 1]}`}
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {(fehler.length > 0 || karteFehler) && (
