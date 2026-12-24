@@ -28,6 +28,7 @@ export const TEXTE = {
   "footer.entdecken": s("Entdecken", "Explore", "Skoða"),
   "footer.verwaltung": s("Verwaltung", "Administration", "Stjórnun"),
   "footer.seiten": s("Seiten", "Pages", "Síður"),
+  "footer.flugschule": s("Lieblingsflugschule", "Favourite flight school", "Uppáhalds flugskólinn"),
   "footer.daten": s(
     "Wetterdaten: MeteoSchweiz, Open-Meteo, Vegagerðin, Wetterstationen der Messnetze",
     "Weather data: MeteoSwiss, Open-Meteo, Vegagerðin, weather stations of the measurement networks",

@@ -25,6 +25,26 @@ export default async function SiteFooter() {
             VikingFly
           </div>
           <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.6, fontStyle: "italic" }}>{t("tagline")}</p>
+          <div style={{ marginTop: 18 }}>
+            <div style={{ fontSize: 12, letterSpacing: 2, textTransform: "uppercase", color: "#e3a72f", fontWeight: 700, marginBottom: 8 }}>{t("footer.flugschule")}</div>
+            <a
+              href="https://www.swissgliders.ch"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${t("footer.flugschule")}: Swissgliders`}
+              style={{ display: "inline-block", background: "#fff", borderRadius: 10, padding: "8px 14px", lineHeight: 0 }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="https://swissgliders.ch/wp-content/uploads/2026/08/sg-logo-rectangle-rgb-no-ch-transparent-small-e1746698877175-300x148.png"
+                alt="Swissgliders"
+                width={120}
+                height={59}
+                loading="lazy"
+                style={{ height: 52, width: "auto" }}
+              />
+            </a>
+          </div>
         </div>
         <nav aria-label={t("footer.seiten")}>
           <div style={{ fontSize: 12, letterSpacing: 2, textTransform: "uppercase", color: "#e3a72f", fontWeight: 700, marginBottom: 10 }}>{t("footer.entdecken")}</div>
