@@ -1,8 +1,8 @@
-import type { WindRaster } from "./daten";
+import type { RegenRaster } from "./daten";
 
 // Niederschlag am Punkt (bilinear, mm/h), null ausserhalb des Rasters
-export function regenBei(w: WindRaster, t: number, lat: number, lng: number): number | null {
-  const a = w.regen?.[t];
+export function regenBei(w: RegenRaster, t: number, lat: number, lng: number): number | null {
+  const a = w.regen[t];
   if (!a) return null;
   const fx = (lng - w.lng0) / w.dlng, fy = (lat - w.lat0) / w.dlat;
   if (fx < 0 || fy < 0 || fx > w.nx - 1 || fy > w.ny - 1) return null;

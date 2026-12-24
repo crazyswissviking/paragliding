@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AttributionControl, GeoJSONSource, Map as MapLibreMap, NavigationControl, Popup } from "maplibre-gl";
 import type { MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Station, WindRaster, Webcam } from "../../lib/island/daten";
+import type { Station, WindRaster, RegenRaster, Webcam } from "../../lib/island/daten";
 import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
 import { useT } from "../../lib/i18n/client";
 import { FORMAT_LOCALE, type Sprache } from "../../lib/i18n/sprachen";
@@ -105,6 +105,7 @@ export default function IslandKarte() {
 
   const [bereit, setBereit] = useState(false);
   const [wind, setWind] = useState<WindRaster | null>(null);
+  const [regenDaten, setRegenDaten] = useState<RegenRaster | null>(null);
   const [stationen, setStationen] = useState<Station[]>([]);
   const [webcams, setWebcams] = useState<Webcam[]>([]);
   const [fehler, setFehler] = useState<TextSchluessel[]>([]);
@@ -116,6 +117,7 @@ export default function IslandKarte() {
   const [zeigeKameras, setZeigeKameras] = useState(true);
   const [zeigeZeit, setZeigeZeit] = useState(true);
   const [zeigeRegen, setZeigeRegen] = useState(false);
+  const [zeigeLegende, setZeigeLegende] = useState(true);
   const [vollbild, setVollbild] = useState(false);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
@@ -127,7 +129,7 @@ export default function IslandKarte() {
       if (!r.ok) throw new Error(`${r.status}`);
       return (await r.json()) as T;
     };
-    Promise.allSettled([hol<WindRaster>("/api/island/wind"), hol<Station[]>("/api/island/stationen"), hol<Webcam[]>("/api/island/webcams")]).then(([w, s, c]) => {
+    Promise.allSettled([hol<WindRaster>("/api/island/wind"), hol<Station[]>("/api/island/stationen"), hol<Webcam[]>("/api/island/webcams"), hol<RegenRaster>("/api/island/regen")]).then(([w, s, c, rg]) => {
       if (weg) return;
       const f: TextSchluessel[] = [];
       if (w.status === "fulfilled") {
@@ -141,6 +143,8 @@ export default function IslandKarte() {
       else f.push("karte.quelleStationen");
       if (c.status === "fulfilled") setWebcams(c.value);
       else f.push("karte.quelleWebcams");
+      if (rg.status === "fulfilled") setRegenDaten(rg.value);
+      else f.push("karte.quelleRegen");
       setFehler(f);
     });
     return () => {
@@ -284,11 +288,12 @@ export default function IslandKarte() {
     if (!cv || !m || !bereit) return;
     const ctx = cv.getContext("2d");
     if (!ctx) return;
-    if (!zeigeRegen || !wind?.regen) {
+    if (!zeigeRegen || !regenDaten || !wind) {
       ctx.clearRect(0, 0, cv.width, cv.height);
       return;
     }
     const ZELLE = 8;
+    const ti = regenDaten.zeiten.indexOf(wind.zeiten[t]); // gleiche Stunde wie der Wind
     const klein = document.createElement("canvas");
     const kctx = klein.getContext("2d");
     if (!kctx) return;
@@ -303,7 +308,7 @@ export default function IslandKarte() {
       for (let y = 0; y < ze; y++) {
         for (let x = 0; x < sp; x++) {
           const ll = m.unproject([x * ZELLE + ZELLE / 2, y * ZELLE + ZELLE / 2]);
-          const mm = regenBei(wind, t, ll.lat, ll.lng);
+          const mm = ti < 0 ? null : regenBei(regenDaten, ti, ll.lat, ll.lng);
           const c = mm == null ? null : regenFarbe(mm);
           if (!c) continue;
           const i = (y * sp + x) * 4;
@@ -328,7 +333,7 @@ export default function IslandKarte() {
       m.off("move", plane);
       m.off("resize", plane);
     };
-  }, [bereit, wind, t, zeigeRegen]);
+  }, [bereit, wind, regenDaten, t, zeigeRegen]);
 
   // Windpartikel
   useEffect(() => {
@@ -424,7 +429,7 @@ export default function IslandKarte() {
 
       <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexWrap: "wrap", gap: 6, maxWidth: "calc(100% - 70px)" }}>
         <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
-        {wind?.regen && (
+        {regenDaten && (
           <button type="button" style={knopf(zeigeRegen)} aria-pressed={zeigeRegen} onClick={() => setZeigeRegen((v) => !v)}>{tx("karte.regen")}</button>
         )}
         <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>{tx("karte.stationen")}{stationen.length ? ` (${stationen.length})` : ""}</button>
@@ -441,11 +446,13 @@ export default function IslandKarte() {
         >
           {tx("karte.zeitleiste")}
         </button>
+        <button type="button" style={knopf(zeigeLegende)} aria-pressed={zeigeLegende} onClick={() => setZeigeLegende((v) => !v)}>{tx("karte.legendeKnopf")}</button>
         <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
         <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
       </div>
 
-      {/* Zeitleiste und Legende */}
+      {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
+      {(!wind || zeigeZeit || zeigeLegende) && (
       <div style={{ position: "absolute", left: 10, right: 10, bottom: 26, background: "rgba(255,255,255,0.93)", borderRadius: 14, padding: "10px 14px", boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
         {wind && zeigeZeit ? (
           <>
@@ -458,6 +465,7 @@ export default function IslandKarte() {
         ) : !wind ? (
           <div style={{ fontSize: 13, color: "#5b7491" }}>{fehler.length ? tx("karte.keinWind") : tx("karte.windLaedt")}</div>
         ) : null}
+        {zeigeLegende && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#33506f", flexWrap: "wrap" }}>
           <span>{tx("karte.staerke", { einheit: einheit === "kmh" ? "km/h" : "m/s" })}</span>
           {FARBEN.map((f, i) => (
@@ -468,7 +476,8 @@ export default function IslandKarte() {
           ))}
           <span style={{ marginLeft: "auto" }}>{tx("karte.legende")}</span>
         </div>
-        {zeigeRegen && wind?.regen && (
+        )}
+        {zeigeLegende && zeigeRegen && regenDaten && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#33506f", flexWrap: "wrap", marginTop: 4 }}>
             <span>{tx("karte.regenLegende")}</span>
             {REGEN_LEGENDE.map((mm, i) => {
@@ -483,6 +492,7 @@ export default function IslandKarte() {
           </div>
         )}
       </div>
+      )}
 
       {(fehler.length > 0 || karteFehler) && (
         <div role="status" style={{ position: "absolute", top: "42%", left: 10, right: 10, background: "rgba(255,244,230,0.97)", color: "#8a4b00", border: "1px solid #f1d0a0", borderRadius: 10, padding: "8px 12px", fontSize: 12 }}>

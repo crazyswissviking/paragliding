@@ -14,7 +14,6 @@ export type WindRaster = {
   u: number[][]; // je Zeitpunkt: ny*nx Werte (m/s, nach Osten), Zeile 0 = Süden
   v: number[][]; // m/s, nach Norden
   boe: number[][]; // Böen m/s
-  regen?: number[][]; // Niederschlag mm/h (Regen und Schnee, Modell), je Zeitpunkt ny*nx Werte
 };
 
 export type Station = { id: number; name: string; lat: number; lng: number; hoehe: number | null; wind: number; boe: number | null; richtung: number | null; temp: number | null; feuchte: number | null; zeit: string | null; quelle?: "vg" | "vedur" };
@@ -33,7 +32,7 @@ export function gitterPunkte(): { lat: number[]; lng: number[]; ny: number; nx: 
   return { lat: lats, lng: lngs, ny, nx };
 }
 
-type OmEintrag = { hourly?: { time?: string[]; wind_speed_10m?: (number | null)[]; wind_direction_10m?: (number | null)[]; wind_gusts_10m?: (number | null)[]; precipitation?: (number | null)[] } };
+type OmEintrag = { hourly?: { time?: string[]; wind_speed_10m?: (number | null)[]; wind_direction_10m?: (number | null)[]; wind_gusts_10m?: (number | null)[] } };
 
 export function parseWind(roh: unknown, abgerufen = new Date().toISOString()): WindRaster {
   const g = gitterPunkte();
@@ -44,7 +43,6 @@ export function parseWind(roh: unknown, abgerufen = new Date().toISOString()): W
   const u: number[][] = zeiten.map(() => new Array(g.lat.length).fill(0));
   const v: number[][] = zeiten.map(() => new Array(g.lat.length).fill(0));
   const boe: number[][] = zeiten.map(() => new Array(g.lat.length).fill(0));
-  const regen: number[][] = zeiten.map(() => new Array(g.lat.length).fill(0));
   const r1 = (x: number) => Math.round(x * 10) / 10;
   liste.forEach((e, k) => {
     const h = e.hourly;
@@ -58,17 +56,65 @@ export function parseWind(roh: unknown, abgerufen = new Date().toISOString()): W
         v[t][k] = r1(-f * Math.cos(rad));
       }
       boe[t][k] = typeof b === "number" ? r1(b) : 0;
-      const n = h?.precipitation?.[t];
-      regen[t][k] = typeof n === "number" ? r1(Math.max(0, n)) : 0;
     });
   });
-  return { abgerufen, zeiten, lat0: GITTER.lat0, lng0: GITTER.lng0, dlat: GITTER.dlat, dlng: GITTER.dlng, ny: g.ny, nx: g.nx, u, v, boe, regen };
+  return { abgerufen, zeiten, lat0: GITTER.lat0, lng0: GITTER.lng0, dlat: GITTER.dlat, dlng: GITTER.dlng, ny: g.ny, nx: g.nx, u, v, boe };
 }
 
 export function windUrl(): string {
   const g = gitterPunkte();
-  return `https://api.open-meteo.com/v1/forecast?latitude=${g.lat.join(",")}&longitude=${g.lng.join(",")}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation&wind_speed_unit=ms&forecast_days=2&timezone=GMT`;
+  return `https://api.open-meteo.com/v1/forecast?latitude=${g.lat.join(",")}&longitude=${g.lng.join(",")}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=2&timezone=GMT`;
 }
+
+// ---- Niederschlag (Open-Meteo-Modell), feineres Raster als der Wind, eigene Abfrage ----
+export type RegenRaster = {
+  abgerufen: string; // ISO
+  zeiten: string[]; // UTC "YYYY-MM-DDTHH:MM"
+  lat0: number; lng0: number; dlat: number; dlng: number; ny: number; nx: number;
+  regen: number[][]; // mm/h (Regen und Schnee), je Zeitpunkt ny*nx Werte, Zeile 0 = Süden
+};
+export const REGEN_GITTER = { lat0: 63.2, lat1: 66.6, dlat: 0.25, lng0: -24.6, lng1: -13.0, dlng: 0.4 };
+const REGEN_BLOCK = 210; // Orte pro Anfrage (kurze Adressen)
+
+export function regenPunkte(): { lat: number[]; lng: number[]; ny: number; nx: number } {
+  const G = REGEN_GITTER;
+  const ny = Math.floor((G.lat1 - G.lat0) / G.dlat + 1e-9) + 1;
+  const nx = Math.floor((G.lng1 - G.lng0) / G.dlng + 1e-9) + 1;
+  const lat: number[] = [], lng: number[] = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    lat.push(Math.round((G.lat0 + j * G.dlat) * 100) / 100);
+    lng.push(Math.round((G.lng0 + i * G.dlng) * 100) / 100);
+  }
+  return { lat, lng, ny, nx };
+}
+
+export function regenUrls(): string[] {
+  const g = regenPunkte();
+  const urls: string[] = [];
+  for (let a = 0; a < g.lat.length; a += REGEN_BLOCK) {
+    urls.push(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat.slice(a, a + REGEN_BLOCK).join(",")}&longitude=${g.lng.slice(a, a + REGEN_BLOCK).join(",")}&hourly=precipitation&forecast_days=2&timezone=GMT`);
+  }
+  return urls;
+}
+
+/** `bloecke`: Antworten der Anfragen aus regenUrls() in derselben Reihenfolge (je ein Array von Orten). */
+export function parseRegen(bloecke: unknown[], abgerufen = new Date().toISOString()): RegenRaster {
+  const g = regenPunkte();
+  const liste = bloecke.flatMap((b) => (Array.isArray(b) ? b : [b])) as OmEintrag2[];
+  if (liste.length !== g.lat.length) throw new Error(`Open-Meteo: ${liste.length} statt ${g.lat.length} Orte (Regen)`);
+  const zeiten = liste[0]?.hourly?.time;
+  if (!Array.isArray(zeiten) || !zeiten.length) throw new Error("Open-Meteo: keine Stundenwerte (Regen)");
+  const regen: number[][] = zeiten.map(() => new Array(g.lat.length).fill(0));
+  liste.forEach((e, k) => {
+    zeiten.forEach((_, t) => {
+      const n = e.hourly?.precipitation?.[t];
+      regen[t][k] = typeof n === "number" ? Math.round(Math.max(0, n) * 10) / 10 : 0;
+    });
+  });
+  const G = REGEN_GITTER;
+  return { abgerufen, zeiten, lat0: G.lat0, lng0: G.lng0, dlat: G.dlat, dlng: G.dlng, ny: g.ny, nx: g.nx, regen };
+}
+type OmEintrag2 = { hourly?: { time?: string[]; precipitation?: (number | null)[] } };
 
 type VgStation = { Nr?: number; Nafn?: string; Breidd?: number; Lengd?: number; Haed?: number | null; Vindhradi?: number | null; Vindhvida?: number | null; Vindatt?: number | null; Hiti?: number | null; Raki?: number | null; Dags?: string | null };
 
@@ -171,6 +217,7 @@ async function zwischen<T>(schluessel: string, maxAlterMs: number, lade: () => P
   }
 }
 
+export const ladeRegen = () => zwischen("regen", 3 * 3600_000, async () => parseRegen(await Promise.all(regenUrls().map((u) => json(u)))));
 export const ladeWind = () => zwischen("wind", 30 * 60_000, async () => parseWind(await json(windUrl())));
 const ladeVegagerdin = () => zwischen("stationen-vg", 5 * 60_000, async () => parseStationen(await json("https://gagnaveita.vegagerdin.is/api/vedur2014_1")));
 const ladeStationsliste = () => zwischen("stationsliste-vedur", 24 * 3600_000, () => json(VEDUR_STATIONEN_URL));
