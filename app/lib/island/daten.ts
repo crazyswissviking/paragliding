@@ -1,5 +1,6 @@
 // Island: Windraster (Open-Meteo), Strassen-Wetterstationen und Webcams (Vegagerðin, offene Daten). Läuft auf dem Server.
-// Quellen: Open-Meteo (https://open-meteo.com), Vegagerðin / Icelandic Road and Coastal Administration (https://gagnaveita.vegagerdin.is)
+// Quellen: Open-Meteo (https://open-meteo.com), Vegagerðin / Icelandic Road and Coastal Administration (https://gagnaveita.vegagerdin.is),
+// Veðurstofa Íslands / Icelandic Met Office (https://api.vedur.is/weather, offene Daten, Namensnennung)
 
 export type WindRaster = {
   abgerufen: string; // ISO
@@ -15,7 +16,7 @@ export type WindRaster = {
   boe: number[][]; // Böen m/s
 };
 
-export type Station = { id: number; name: string; lat: number; lng: number; hoehe: number | null; wind: number; boe: number | null; richtung: number | null; temp: number | null; feuchte: number | null; zeit: string | null };
+export type Station = { id: number; name: string; lat: number; lng: number; hoehe: number | null; wind: number; boe: number | null; richtung: number | null; temp: number | null; feuchte: number | null; zeit: string | null; quelle?: "vg" | "vedur" };
 export type Webcam = { name: string; strasse: string; lat: number; lng: number; bilder: { text: string; url: string }[] };
 
 export const GITTER = { lat0: 63.2, lat1: 66.6, dlat: 0.4, lng0: -24.6, lng1: -13.0, dlng: 0.6 };
@@ -81,9 +82,50 @@ export function parseStationen(roh: unknown): Station[] {
   for (const s of roh as VgStation[]) {
     const wind = zahl(s.Vindhradi), lat = zahl(s.Breidd), lng = zahl(s.Lengd);
     if (wind == null || lat == null || lng == null || wind < 0 || wind > 80) continue;
-    out.push({ id: s.Nr ?? out.length, name: (s.Nafn ?? "Station").trim(), lat, lng, hoehe: zahl(s.Haed), wind, boe: zahl(s.Vindhvida), richtung: zahl(s.Vindatt), temp: zahl(s.Hiti), feuchte: zahl(s.Raki), zeit: vgZeit(s.Dags) });
+    out.push({ id: s.Nr ?? out.length, name: (s.Nafn ?? "Station").trim(), lat, lng, hoehe: zahl(s.Haed), wind, boe: zahl(s.Vindhvida), richtung: zahl(s.Vindatt), temp: zahl(s.Hiti), feuchte: zahl(s.Raki), zeit: vgZeit(s.Dags), quelle: "vg" });
   }
   return out;
+}
+
+// ---- Veðurstofa Íslands (Icelandic Met Office): automatische Stationen, Stundenwerte ----
+type VeStation = { station?: number; name?: string; lat?: number; lon?: number; ele?: number | null; ending?: number | null };
+type VeBeob = { station?: number; time?: string | null; t?: number | null; rh?: number | null; f?: number | null; fx?: number | null; fg?: number | null; d?: number | null };
+
+export const VEDUR_STATIONEN_URL = "https://api.vedur.is/weather/stations?active=true&station_type=sj";
+export const VEDUR_MESSUNGEN_URL = "https://api.vedur.is/weather/observations/aws/hour/latest?parameters=basic";
+const MAX_ALTER_MS = 3 * 3600_000; // ältere Messungen gelten als veraltet
+
+/** Stationen des Wetteramts mit ihrer letzten Stundenmessung (Windrichtung = Herkunft, wie bei Vegagerðin). */
+export function parseWetteramt(stationenRoh: unknown, messungenRoh: unknown, jetzt = Date.now()): Station[] {
+  if (!Array.isArray(stationenRoh) || !Array.isArray(messungenRoh)) throw new Error("Wetteramt: unerwartete Antwort");
+  const orte = new Map<number, VeStation>();
+  for (const s of stationenRoh as VeStation[]) if (typeof s.station === "number" && s.ending == null) orte.set(s.station, s);
+  const letzte = new Map<number, { b: VeBeob; ms: number }>();
+  for (const b of messungenRoh as VeBeob[]) {
+    if (typeof b.station !== "number" || typeof b.time !== "string") continue;
+    const ms = Date.parse(`${b.time}Z`); // Islandzeit = UTC
+    if (!Number.isFinite(ms) || jetzt - ms > MAX_ALTER_MS || ms - jetzt > 3600_000) continue; // veraltet oder unsinnig (z. B. Jahr 6998)
+    const alt = letzte.get(b.station);
+    if (!alt || ms > alt.ms) letzte.set(b.station, { b, ms });
+  }
+  const out: Station[] = [];
+  for (const [nr, { b, ms }] of letzte) {
+    const o = orte.get(nr);
+    const wind = zahl(b.f), lat = zahl(o?.lat), lng = zahl(o?.lon);
+    if (!o || wind == null || lat == null || lng == null || wind < 0 || wind > 80) continue;
+    out.push({ id: 1_000_000 + nr, name: (o.name ?? "Station").trim(), lat, lng, hoehe: zahl(o.ele), wind, boe: zahl(b.fg) ?? zahl(b.fx), richtung: zahl(b.d), temp: zahl(b.t), feuchte: zahl(b.rh), zeit: new Date(ms).toISOString(), quelle: "vedur" });
+  }
+  return out;
+}
+
+/** Nimmt Stationen aus `zusatz` nur auf, wenn in der Nähe (< 400 m) noch keine Station aus `basis` steht. */
+export function ohneDoppelte(basis: Station[], zusatz: Station[]): Station[] {
+  const nah = (a: Station, b: Station) => {
+    const dy = (a.lat - b.lat) * 111_000;
+    const dx = (a.lng - b.lng) * 111_000 * Math.cos((a.lat * Math.PI) / 180);
+    return Math.hypot(dx, dy) < 400;
+  };
+  return [...basis, ...zusatz.filter((s) => !basis.some((k) => nah(k, s)))];
 }
 
 type VgKamera = { Myndavel?: string; Vegheiti?: string; Skyring?: string; Slod?: string; Breidd?: number; Lengd?: number };
@@ -126,5 +168,16 @@ async function zwischen<T>(schluessel: string, maxAlterMs: number, lade: () => P
 }
 
 export const ladeWind = () => zwischen("wind", 30 * 60_000, async () => parseWind(await json(windUrl())));
-export const ladeStationen = () => zwischen("stationen", 5 * 60_000, async () => parseStationen(await json("https://gagnaveita.vegagerdin.is/api/vedur2014_1")));
+const ladeVegagerdin = () => zwischen("stationen-vg", 5 * 60_000, async () => parseStationen(await json("https://gagnaveita.vegagerdin.is/api/vedur2014_1")));
+const ladeStationsliste = () => zwischen("stationsliste-vedur", 24 * 3600_000, () => json(VEDUR_STATIONEN_URL));
+const ladeWetteramt = () => zwischen("stationen-vedur", 10 * 60_000, async () => parseWetteramt(await ladeStationsliste(), await json(VEDUR_MESSUNGEN_URL)));
+
+/** Vegagerðin-Stationen plus Stationen des Wetteramts; fällt eine Quelle aus, zählt die andere. */
+export async function ladeStationen(): Promise<Station[]> {
+  const [vg, ve] = await Promise.allSettled([ladeVegagerdin(), ladeWetteramt()]);
+  if (vg.status === "rejected" && ve.status === "rejected") throw vg.reason;
+  if (vg.status === "rejected") console.error("Island/Vegagerðin:", vg.reason instanceof Error ? vg.reason.message : vg.reason);
+  if (ve.status === "rejected") console.error("Island/Wetteramt:", ve.reason instanceof Error ? ve.reason.message : ve.reason);
+  return ohneDoppelte(vg.status === "fulfilled" ? vg.value : [], ve.status === "fulfilled" ? ve.value : []);
+}
 export const ladeWebcams = () => zwischen("webcams", 6 * 3600_000, async () => parseWebcams(await json("https://gagnaveita.vegagerdin.is/api/vefmyndavelar2014_1")));

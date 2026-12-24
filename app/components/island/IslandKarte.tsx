@@ -1,5 +1,5 @@
 "use client";
-// Flugwind-Karte Island: animierte Windpartikel (Open-Meteo Raster, 48 h), Strassen-Wetterstationen mit Windpfeilen und Webcams (Vegagerðin).
+// Flugwind-Karte Island: animierte Windpartikel (Open-Meteo Raster, 48 h), Wetterstationen (Vegagerðin, Veðurstofa Íslands) mit Windpfeilen und Webcams (Vegagerðin).
 // Kartenbibliothek: MapLibre GL JS; Basiskarte: OpenFreeMap (OpenStreetMap-Daten).
 import { useEffect, useRef, useState } from "react";
 import { AttributionControl, GeoJSONSource, Map as MapLibreMap, NavigationControl, Popup } from "maplibre-gl";
@@ -67,7 +67,7 @@ function stationenGeoJson(st: Station[], e: Einheit) {
     features: [...st].sort((a, b) => b.wind - a.wind).map((s) => ({
       type: "Feature" as const,
       geometry: { type: "Point" as const, coordinates: [s.lng, s.lat] },
-      properties: { id: s.id, name: s.name, wind: s.wind, boe: s.boe ?? -1, richtung: s.richtung ?? 0, hatR: s.richtung != null, temp: s.temp ?? -999, feuchte: s.feuchte ?? -1, hoehe: s.hoehe ?? -1, zeit: s.zeit ?? "", label: text(s.wind, e) },
+      properties: { id: s.id, name: s.name, wind: s.wind, boe: s.boe ?? -1, richtung: s.richtung ?? 0, hatR: s.richtung != null, temp: s.temp ?? -999, feuchte: s.feuchte ?? -1, hoehe: s.hoehe ?? -1, zeit: s.zeit ?? "", quelle: s.quelle ?? "", label: text(s.wind, e) },
     })),
   };
 }
@@ -165,7 +165,7 @@ export default function IslandKarte() {
     }
     karte.current = map;
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
-    map.addControl(new AttributionControl({ compact: true, customAttribution: `${uebersetze(spracheRef.current, "karte.attrWind")}: <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · ${uebersetze(spracheRef.current, "karte.attrStationen").replace("&", "&amp;")}: <a href="https://www.vegagerdin.is" target="_blank" rel="noopener noreferrer">Vegagerðin</a>` }));
+    map.addControl(new AttributionControl({ compact: true, customAttribution: `${uebersetze(spracheRef.current, "karte.attrWind")}: <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · ${uebersetze(spracheRef.current, "karte.attrStationen").replace("&", "&amp;")}: <a href="https://www.vegagerdin.is" target="_blank" rel="noopener noreferrer">Vegagerðin</a>, <a href="https://en.vedur.is" target="_blank" rel="noopener noreferrer">Veðurstofa Íslands</a>` }));
     map.on("error", (e) => {
       const m = e.error?.message ?? "";
       if (/style|Failed to fetch|NetworkError/i.test(m)) setKarteFehler("karte.basiskarte");
@@ -211,6 +211,7 @@ export default function IslandKarte() {
           ...(Number(p.feuchte) >= 0 ? [zeile(tt("popup.feuchte"), `${Math.round(Number(p.feuchte))} %`)] : []),
           ...(Number(p.hoehe) >= 0 ? [zeile(tt("popup.hoehe"), `${Math.round(Number(p.hoehe))} m`)] : []),
           ...(p.zeit ? [el("div", { style: "color:#5b7491;font-size:11px;margin-top:4px" }, [tt("popup.messung", { zeit: stundeLabel(String(p.zeit).slice(0, 16), spracheRef.current) })])] : []),
+          ...(p.quelle ? [el("div", { style: "color:#5b7491;font-size:11px" }, [tt("popup.quelle", { name: p.quelle === "vedur" ? "Veðurstofa Íslands" : "Vegagerðin" })])] : []),
         ]);
         new Popup({ maxWidth: "260px" }).setLngLat(e.lngLat).setDOMContent(inhalt).addTo(map);
       });
