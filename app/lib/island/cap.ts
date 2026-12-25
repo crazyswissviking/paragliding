@@ -1,7 +1,7 @@
 // Warnungen der Veðurstofa Íslands im CAP-Format (Common Alerting Protocol), ohne Fremdbibliothek ausgewertet.
 // Der Feed liefert entweder die CAP-Meldungen selbst oder (Atom) Verweise darauf; beides wird behandelt.
 
-export type WarnTexte = { titel: string; text: string; anweisung: string };
+export type WarnTexte = { titel: string; text: string; anweisung: string; gebiete: string[] };
 export type Warnung = {
   id: string;
   stufe: 1 | 2 | 3; // 1 gelb, 2 orange, 3 rot
@@ -105,6 +105,7 @@ export function parseCap(xml: string, jetzt = Date.now()): Warnung[] {
         titel: erstes(info, "headline") || erstes(info, "event"),
         text: erstes(info, "description"),
         anweisung: erstes(info, "instruction"),
+        gebiete,
       };
       if (!w) {
         w = {

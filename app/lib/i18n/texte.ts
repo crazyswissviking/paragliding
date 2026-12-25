@@ -303,7 +303,7 @@ export const TEXTE = {
   "beben.status": s("Status", "Status", "Staða"),
   "beben.geprueft": s("geprüft", "reviewed", "yfirfarinn"),
   "beben.automatisch": s("automatisch, noch nicht geprüft", "automatic, not yet reviewed", "sjálfvirkur, ekki yfirfarinn"),
-  "beben.quelle": s("Quelle: Veðurstofa Íslands (CC BY 4.0), ab M 3, letzte 48 h", "Source: Icelandic Met Office (CC BY 4.0), M 3 and up, last 48 h", "Heimild: Veðurstofa Íslands (CC BY 4.0), M 3 og stærri, síðustu 48 klst."),
+  "beben.quelle": s("Quelle: Veðurstofa Íslands (CC BY 4.0), ab M 3, letzte 7 Tage", "Source: Icelandic Met Office (CC BY 4.0), M 3 and up, last 7 days", "Heimild: Veðurstofa Íslands (CC BY 4.0), M 3 og stærri, síðustu 7 daga"),
   "ort.niederschlag": s("Niederschlag", "Precipitation", "Úrkoma"),
   "ort.schnee": s("Schnee", "snow", "snjór"),
   "ort.quelle": s("Prognose: Open-Meteo, Modelldaten", "Forecast: Open-Meteo, model data", "Spá: Open-Meteo, líkanagögn"),

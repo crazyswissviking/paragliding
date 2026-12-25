@@ -305,11 +305,11 @@ export function parseOrte(orte: Ort[], roh: unknown, abgerufen = new Date().toIS
 }
 export const ladeOrte = () => zwischen("orte", 3 * 3600_000, async () => parseOrte(ORTE, await json(orteUrl(ORTE))));
 
-// --- Erdbeben (Quakes-API der Veðurstofa Íslands, letzte 48 Stunden) ---
+// --- Erdbeben (Quakes-API der Veðurstofa Íslands, letzte 7 Tage, ab M 3) ---
 export const ladeErdbeben = () => zwischen("erdbeben", 5 * 60_000, async () => {
   const jetzt = Date.now();
   const f = (t: number) => new Date(t).toISOString().slice(0, 19);
-  const roh = await json(`https://api.vedur.is/quakes/events?start_time=${f(jetzt - 48 * 3600_000)}&end_time=${f(jetzt)}&size_min=3`);
+  const roh = await json(`https://api.vedur.is/quakes/events?start_time=${f(jetzt - 7 * 24 * 3600_000)}&end_time=${f(jetzt)}&size_min=3`);
   return { abgerufen: new Date(jetzt).toISOString(), beben: parseErdbeben(roh, 3) };
 });
 

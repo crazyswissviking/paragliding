@@ -55,7 +55,7 @@ export default function WarnBanner({ status, daten, offen, setOffen, sprache, tx
               <div key={x.id} style={{ borderLeft: `5px solid ${FARBE[x.stufe]}`, paddingLeft: 8, marginBottom: 8 }}>
                 <strong>{tx(STUFE[x.stufe])}: {tx2?.titel || x.ereignis}</strong>
                 <div style={{ color: "#5b7491" }}>
-                  {x.gebiete.join(", ")}
+                  {(tx2?.gebiete?.length ? tx2.gebiete : x.gebiete).join(", ")}
                   {x.bis ? ` · ${tx("warn.bis", { zeit: zeit(x.bis, sprache) })}` : ""}
                 </div>
                 {tx2?.text && <div>{tx2.text}</div>}

@@ -322,7 +322,7 @@ export default function IslandKarte() {
           "icon-allow-overlap": true, "symbol-sort-key": ["get", "m"],
           "text-field": ["get", "mText"], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-anchor": "left", "text-offset": [1.05, 0], "text-optional": true, "text-allow-overlap": false,
         },
-        paint: { "icon-opacity": ["interpolate", ["linear"], ["get", "alterH"], 0, 1, 48, 0.55], "text-color": "#3a0d0d", "text-halo-color": "rgba(255,255,255,0.95)", "text-halo-width": 2 },
+        paint: { "icon-opacity": ["interpolate", ["linear"], ["get", "alterH"], 0, 1, 168, 0.5], "text-color": "#3a0d0d", "text-halo-color": "rgba(255,255,255,0.95)", "text-halo-width": 2 },
       });
       for (const id of ["stationen", "webcams", "erdbeben"]) {
         map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
