@@ -1,6 +1,16 @@
 // Gleitschirm-Startplätze Island. Zusammengestellt von Denis (PGICE, hopp.la/ice), gleitschirmreisen.de. Stand der Quelle: April 2020.
 // Richtungen: Wind AUS dieser Richtung (0 = N, 1 = NNO, 2 = NO … 15 = NNW, im Uhrzeigersinn).
-export type Startplatz = { name: string; lat: number; lng: number; richtungen: number[] };
+// Diese Liste ist die Rückfallebene. Gepflegt werden die Startplätze in Supabase (island_startplaetze) unter /admin/startplaetze.
+export type Startplatz = {
+  name: string; lat: number; lng: number; richtungen: number[];
+  beschreibung?: string | null; beschreibung_en?: string | null; beschreibung_is?: string | null;
+  schwierigkeit?: "leicht" | "mittel" | "schwer" | null; hoehe?: number | null;
+  zustieg?: string | null; parkplatz?: string | null; park_lat?: number | null; park_lng?: number | null;
+  landeplatz?: string | null; gefahren?: string | null; bilder?: string[] | null;
+  max_wind?: number | null; max_boe?: number | null; // km/h
+  geprueft_am?: string | null;
+};
+export const STARTPLATZ_FELDER = "name,lat,lng,richtungen,beschreibung,beschreibung_en,beschreibung_is,schwierigkeit,hoehe,zustieg,parkplatz,park_lat,park_lng,landeplatz,gefahren,bilder,max_wind,max_boe,geprueft_am";
 export type WindWert = { wind: number; boe: number | null; richtung: number };
 // 0 = passt, 1 = Richtung passt, aber zu stark, 2 = Richtung passt nicht, 3 = kein Windwert
 export type StartStatus = 0 | 1 | 2 | 3;
@@ -9,12 +19,15 @@ export type StartStatus = 0 | 1 | 2 | 3;
 export const MAX_WIND = 7;
 export const MAX_BOE = 10;
 
-export function startStatus(richtungen: number[], w: WindWert | null): StartStatus {
+// Grenzen eines Startplatzes in m/s (eigene Werte in km/h, sonst Standard)
+export const grenzen = (sp: Startplatz) => ({ wind: sp.max_wind ? sp.max_wind / 3.6 : MAX_WIND, boe: sp.max_boe ? sp.max_boe / 3.6 : MAX_BOE });
+
+export function startStatus(richtungen: number[], w: WindWert | null, g = { wind: MAX_WIND, boe: MAX_BOE }): StartStatus {
   if (!w) return 3;
   // Ein Sektor ist 22,5° breit; etwas Spielraum bis zur Mitte des Nachbarsektors
   const passt = richtungen.some((r) => Math.abs(((w.richtung - r * 22.5 + 540) % 360) - 180) <= 22.5);
   if (!passt) return 2;
-  return w.wind > MAX_WIND || (w.boe ?? 0) > MAX_BOE ? 1 : 0;
+  return w.wind > g.wind || (w.boe ?? 0) > g.boe ? 1 : 0;
 }
 
 export function distanzKm(aLat: number, aLng: number, bLat: number, bLng: number): number {

@@ -8,6 +8,7 @@ const ADMIN: [string, string][] = [
   ["Blog", "/admin/blog"],
   ["News", "/admin/news"],
   ["Island", "/admin/island"],
+  ["Startplätze", "/admin/startplaetze"],
   ["Dashboard", "/admin/dashboard"],
   ["Einstellungen", "/admin/einstellungen"],
   ["Upload", "/upload"],
