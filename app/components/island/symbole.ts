@@ -36,7 +36,8 @@ export function ortElement(name: string, s: Wettersymbol, tempText: string, tite
   e.type = "button";
   e.title = titel;
   e.setAttribute("aria-label", titel);
-  e.style.cssText = "all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;font:600 11px system-ui,sans-serif;color:#0b1b2e";
+  // Kein «all:unset»: die Positionierung (absolute) setzt MapLibre über die Klasse maplibregl-marker
+  e.style.cssText = "background:none;border:0;padding:0;margin:0;outline-offset:2px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;font:600 11px system-ui,sans-serif;color:#0b1b2e";
   const kreis = document.createElement("div");
   kreis.style.cssText = `position:relative;width:46px;height:46px;border-radius:50%;background:#fff;border:3px solid ${s.gefahr ? RAHMEN[s.gefahr] : "#c6d6e6"};box-shadow:0 1px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:26px;line-height:1`;
   kreis.textContent = s.emoji;

@@ -501,6 +501,19 @@ export default function IslandKarte() {
       });
       marker.set(o.id, new Marker({ element: elt, anchor: "center", offset: [0, 14] }).setLngLat([o.lng, o.lat]).addTo(m));
     }
+    // Zu nah beieinander liegende Symbole: das wichtigere (weiter oben in der Liste) bleibt, die anderen erscheinen beim Hineinzoomen
+    const entzerren = () => {
+      const belegt: { x: number; y: number }[] = [];
+      for (const mk of marker.values()) {
+        const p = m.project(mk.getLngLat());
+        const frei = belegt.every((b) => Math.abs(b.x - p.x) > 90 || Math.abs(b.y - p.y) > 70);
+        mk.getElement().style.display = frei ? "" : "none";
+        if (frei) belegt.push({ x: p.x, y: p.y });
+      }
+    };
+    entzerren();
+    m.on("move", entzerren);
+    return () => { m.off("move", entzerren); };
   }, [bereit, orteDaten, zeigeSymbole, wind, t, sprache, einheit]);
 
   // Stationen / Webcams in die Karte schreiben
