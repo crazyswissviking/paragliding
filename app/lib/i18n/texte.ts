@@ -175,8 +175,7 @@ export const TEXTE = {
   "island.fly.p1": s("Flüge nur bei passenden Bedingungen", "Flights only in suitable conditions", "Flogið aðeins við hentug skilyrði"),
   "island.fly.p2": s("Briefing zu Gelände und Wind vor Ort", "On-site briefing on terrain and wind", "Kynning á landslagi og vindi á staðnum"),
   "island.fly.p3": s("Hike & Fly möglich", "Hike & Fly possible", "Hike & Fly möguleg"),
-  "island.meteo.ueber": s("Meteo", "Weather", "Veður"),
-  "island.meteo.titel": s("Meteo – die Flugwind-Karte für Island", "Weather – the flight wind map for Iceland", "Veður – flugvindakort fyrir Ísland"),
+  "island.meteo.titel": s("Meteo", "Weather", "Veður"),
   "island.meteo.text": s(
     "Animierte Windprognose für die nächsten 48 Stunden, aktuelle Messwerte von rund 250 Wetterstationen (Strassenverwaltung und Isländischer Wetterdienst) und Live-Webcams entlang der Strassen. Das Wetter in Island ändert sich schnell – immer mehrere Quellen vergleichen.",
     "Animated wind forecast for the next 48 hours, current readings from around 250 weather stations (road administration and Icelandic Met Office) and live webcams along the roads. The weather in Iceland changes quickly – always compare several sources.",
