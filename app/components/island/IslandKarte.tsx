@@ -6,6 +6,7 @@ import { AttributionControl, GeoJSONSource, Map as MapLibreMap, NavigationContro
 import type { MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Station, WindRaster, RegenRaster, Webcam, StationsPrognose } from "../../lib/island/daten";
+import { GANZ_ISLAND, REGIONEN, regionZoom, regionenFlaechen, regionenNamen } from "../../lib/island/regionen";
 import { indexMap, mitPrognose, verlauf, type StationAnzeige, type Verlauf } from "../../lib/island/prognose";
 import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
 import { useT } from "../../lib/i18n/client";
@@ -145,6 +146,7 @@ export default function IslandKarte() {
   const zeigeWindRef = useRef(true);
   const einheitRef = useRef<Einheit>("kmh");
   const camsRef = useRef<Webcam[]>([]);
+  const regionRef = useRef<(id: string) => void>(() => {});
   const prognoseRef = useRef<{ p: StationsPrognose; idx: Map<number, number> } | null>(null);
 
   const [bereit, setBereit] = useState(false);
@@ -153,6 +155,7 @@ export default function IslandKarte() {
   const [prognose, setPrognose] = useState<StationsPrognose | null>(null);
   const [zeigePrognose, setZeigePrognose] = useState(false);
   const [prognoseLaedt, setPrognoseLaedt] = useState(false);
+  const [region, setRegion] = useState("ganz"); // "" = frei bewegt
   const [stationen, setStationen] = useState<Station[]>([]);
   const [webcams, setWebcams] = useState<Webcam[]>([]);
   const [fehler, setFehler] = useState<TextSchluessel[]>([]);
@@ -231,6 +234,18 @@ export default function IslandKarte() {
       map.addImage("kamera", kameraBild(), { pixelRatio: 2 });
       map.addSource("stationen", { type: "geojson", data: stationenGeoJson([], "kmh") });
       map.addSource("webcams", { type: "geojson", data: webcamsGeoJson([]) });
+      // Regionen: anklickbare Flächen unter Stationen und Webcams
+      const rn = (k: TextSchluessel) => uebersetze(spracheRef.current, k);
+      map.addSource("regionen", { type: "geojson", data: regionenFlaechen(rn), promoteId: "id" });
+      map.addSource("regionen-namen", { type: "geojson", data: regionenNamen(rn) });
+      map.addLayer({
+        id: "regionen-flaeche", type: "fill", source: "regionen", maxzoom: 8,
+        paint: { "fill-color": "#2f78c6", "fill-opacity": ["case", ["boolean", ["feature-state", "aktiv"], false], 0, ["boolean", ["feature-state", "hover"], false], 0.2, 0.05] },
+      });
+      map.addLayer({
+        id: "regionen-linie", type: "line", source: "regionen", maxzoom: 8,
+        paint: { "line-color": "#1f5fa8", "line-width": ["case", ["boolean", ["feature-state", "aktiv"], false], 2.4, 1.2], "line-opacity": ["case", ["boolean", ["feature-state", "aktiv"], false], 0.9, 0.5], "line-dasharray": [3, 2] },
+      });
       map.addLayer({
         id: "webcams", type: "symbol", source: "webcams",
         layout: { "icon-image": "kamera", "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.45, 9, 0.8], "icon-allow-overlap": false, "icon-padding": 4 },
@@ -249,6 +264,31 @@ export default function IslandKarte() {
         layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-offset": [0, 1.5], "text-anchor": "top", "text-optional": true },
         paint: { "text-color": "#0b1b2e", "text-halo-color": "rgba(255,255,255,0.92)", "text-halo-width": 1.6 },
       });
+      map.addLayer({
+        id: "regionen-text", type: "symbol", source: "regionen-namen", maxzoom: 7,
+        layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-max-width": 7, "text-allow-overlap": false },
+        paint: { "text-color": "#1f5fa8", "text-halo-color": "rgba(255,255,255,0.9)", "text-halo-width": 1.8 },
+      });
+      let hover: string | null = null;
+      map.on("mousemove", "regionen-flaeche", (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
+        const id = String(e.features?.[0]?.properties?.id ?? "");
+        if (!id || id === hover) return;
+        if (hover) map.setFeatureState({ source: "regionen", id: hover }, { hover: false });
+        hover = id;
+        map.setFeatureState({ source: "regionen", id }, { hover: true });
+        if (!map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams"] }).length) map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", "regionen-flaeche", () => {
+        if (hover) map.setFeatureState({ source: "regionen", id: hover }, { hover: false });
+        hover = null;
+      });
+      map.on("click", "regionen-flaeche", (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
+        // Klicks auf Stationen und Webcams gehören diesen, nicht der Region
+        if (map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams"] }).length) return;
+        const id = String(e.features?.[0]?.properties?.id ?? "");
+        if (id) regionRef.current(id);
+      });
+      map.on("movestart", (e: { originalEvent?: unknown }) => { if (e.originalEvent) setRegion(""); });
       for (const id of ["stationen", "webcams"]) {
         map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
         map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
@@ -319,6 +359,31 @@ export default function IslandKarte() {
     camsRef.current = webcams;
     spracheRef.current = sprache;
   }, [einheit, webcams, sprache]);
+
+  // Regionen: Namen in der gewählten Sprache, gewählte Region hervorheben
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    const rn = (k: TextSchluessel) => uebersetze(sprache, k);
+    (m.getSource("regionen") as GeoJSONSource | undefined)?.setData(regionenFlaechen(rn));
+    (m.getSource("regionen-namen") as GeoJSONSource | undefined)?.setData(regionenNamen(rn));
+  }, [bereit, sprache]);
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    for (const r of REGIONEN) m.setFeatureState({ source: "regionen", id: r.id }, { aktiv: r.id === region });
+  }, [bereit, region, sprache]);
+  const regionWaehlen = (id: string) => {
+    const m = karte.current;
+    if (!m) return;
+    setRegion(id);
+    const eng = (box.current?.clientWidth ?? 800) < 620;
+    const unten = wind && (zeigeZeit || zeigeLegende) ? 150 : 50;
+    m.fitBounds(id === "ganz" ? GANZ_ISLAND : regionZoom(id), { padding: { top: eng ? 150 : 100, bottom: unten, left: 20, right: 20 }, maxZoom: 9, duration: 900 });
+  };
+  useEffect(() => {
+    regionRef.current = regionWaehlen;
+  });
 
   // Stationen / Webcams in die Karte schreiben
   useEffect(() => {
@@ -525,7 +590,8 @@ export default function IslandKarte() {
       <canvas ref={regenCanvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
       <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
 
-      <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexWrap: "wrap", gap: 6, maxWidth: "calc(100% - 70px)" }}>
+      <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px)" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
         {regenDaten && (
           <button type="button" style={knopf(zeigeRegen)} aria-pressed={zeigeRegen} onClick={() => setZeigeRegen((v) => !v)}>{tx("karte.regen")}</button>
@@ -550,6 +616,14 @@ export default function IslandKarte() {
         <button type="button" style={knopf(zeigeLegende)} aria-pressed={zeigeLegende} onClick={() => setZeigeLegende((v) => !v)}>{tx("karte.legendeKnopf")}</button>
         <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
         <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
+      </div>
+      <div role="group" aria-label={tx("region.aria")} style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, scrollbarWidth: "thin" }}>
+        {[{ id: "ganz", name: "region.ganz" as TextSchluessel }, ...REGIONEN].map((r) => (
+          <button key={r.id} type="button" aria-pressed={region === r.id} onClick={() => regionWaehlen(r.id)} style={{ ...knopf(region === r.id), padding: "4px 10px", fontSize: 12, whiteSpace: "nowrap", flex: "0 0 auto", ...(region === r.id ? {} : { background: "rgba(255,255,255,0.92)" }) }}>
+            {tx(r.name)}
+          </button>
+        ))}
+      </div>
       </div>
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
