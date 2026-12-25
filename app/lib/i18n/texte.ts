@@ -260,6 +260,8 @@ export const TEXTE = {
   "karte.keinWind": s("Windprognose nicht verfügbar.", "Wind forecast not available.", "Vindaspá ekki tiltæk."),
   "karte.windLaedt": s("Windprognose wird geladen …", "Loading wind forecast …", "Hleð vindaspá …"),
   "karte.staerke": s("Windstärke ({einheit}):", "Wind speed ({einheit}):", "Vindhraði ({einheit}):"),
+  "karte.menueAus": s("✕ Ausblenden", "✕ Hide", "✕ Fela"),
+  "karte.menueAn": s("☰ Menü", "☰ Menu", "☰ Valmynd"),
   "karte.legendeKnopf": s("ℹ️ Legende", "ℹ️ Legend", "ℹ️ Skýringar"),
   "karte.stationsPrognose": s("📈 Stationsprognose", "📈 Station forecast", "📈 Stöðvaspá"),
   "karte.legendePrognose": s("Pfeile: Prognose der gewählten Stunde · Partikel: Prognose", "Arrows: forecast for the selected hour · particles: forecast", "Örvar: spá fyrir valinn tíma · agnir: spá"),

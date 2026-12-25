@@ -166,6 +166,17 @@ export default function IslandKarte() {
   const [warnOffen, setWarnOffen] = useState(false);
   const [zeigeSymbole, setZeigeSymbole] = useState(true);
   const [zeigeBeben, setZeigeBeben] = useState(true);
+  // Smartphone: alle Schaltflächen ausblenden, damit mehr Karte sichtbar ist
+  const [schmal, setSchmal] = useState(false);
+  const [menueOffen, setMenueOffen] = useState(true);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 760px)");
+    const f = () => setSchmal(mq.matches);
+    f();
+    mq.addEventListener("change", f);
+    return () => mq.removeEventListener("change", f);
+  }, []);
+  const versteckt = schmal && !menueOffen;
   const markerRef = useRef(new globalThis.Map<string, Marker>());
   const orteRef = useRef<OrtePrognose | null>(null);
   const [stationen, setStationen] = useState<Station[]>([]);
@@ -716,13 +727,18 @@ export default function IslandKarte() {
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
 
   return (
-    <div ref={huelle} style={{ position: notVollbild ? "fixed" : "relative", ...(notVollbild ? { inset: 0, zIndex: 5000 } : {}), background: "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)", height: vollbild ? "100dvh" : "min(78vh, 720px)", minHeight: 460 }}>
+    <div ref={huelle} className={versteckt ? "ik-versteckt" : undefined} style={{ position: notVollbild ? "fixed" : "relative", ...(notVollbild ? { inset: 0, zIndex: 5000 } : {}), background: "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)", height: vollbild ? "100dvh" : "min(78vh, 720px)", minHeight: 460 }}>
+      <style>{`.ik-versteckt .maplibregl-ctrl-top-right{display:none}`}</style>
       <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
       <canvas ref={regenCanvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
       <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
 
       <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px)" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {schmal && (
+          <button type="button" style={knopf(false)} aria-expanded={menueOffen} onClick={() => setMenueOffen((v) => !v)}>{menueOffen ? tx("karte.menueAus") : tx("karte.menueAn")}</button>
+        )}
+        {!versteckt && (<>
         <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
         {regenDaten && (
           <button type="button" style={knopf(zeigeRegen)} aria-pressed={zeigeRegen} onClick={() => setZeigeRegen((v) => !v)}>{tx("karte.regen")}</button>
@@ -753,7 +769,9 @@ export default function IslandKarte() {
         <button type="button" style={knopf(zeigeLegende)} aria-pressed={zeigeLegende} onClick={() => setZeigeLegende((v) => !v)}>{tx("karte.legendeKnopf")}</button>
         <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
         <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
+        </>)}
       </div>
+      {!versteckt && (
       <div role="group" aria-label={tx("region.aria")} style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, scrollbarWidth: "thin" }}>
         {[{ id: "ganz", name: "region.ganz" as TextSchluessel }, ...REGIONEN].map((r) => (
           <button key={r.id} type="button" aria-pressed={region === r.id} onClick={() => regionWaehlen(r.id)} style={{ ...knopf(region === r.id), padding: "4px 10px", fontSize: 12, whiteSpace: "nowrap", flex: "0 0 auto", ...(region === r.id ? {} : { background: "rgba(255,255,255,0.92)" }) }}>
@@ -761,11 +779,14 @@ export default function IslandKarte() {
           </button>
         ))}
       </div>
+      )}
+      {(!versteckt || (warnDaten?.warnungen.length ?? 0) > 0) && (
       <WarnBanner status={warnStatus} daten={warnDaten} offen={warnOffen} setOffen={setWarnOffen} sprache={sprache} tx={tx} />
+      )}
       </div>
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
-      {(!wind || zeigeZeit || zeigeLegende) && (
+      {!versteckt && (!wind || zeigeZeit || zeigeLegende) && (
       <div style={{ position: "absolute", left: 10, right: 10, bottom: 26, background: "rgba(255,255,255,0.93)", borderRadius: 14, padding: "10px 14px", boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
         {wind && zeigeZeit ? (
           <>
@@ -807,7 +828,7 @@ export default function IslandKarte() {
       </div>
       )}
 
-      {(fehler.length > 0 || karteFehler) && (
+      {!versteckt && (fehler.length > 0 || karteFehler) && (
         <div role="status" style={{ position: "absolute", top: "42%", left: 10, right: 10, background: "rgba(255,244,230,0.97)", color: "#8a4b00", border: "1px solid #f1d0a0", borderRadius: 10, padding: "8px 12px", fontSize: 12 }}>
           {karteFehler ? tx(karteFehler) : tx("karte.nichtErreichbar", { liste: fehler.map((k) => tx(k)).join(", ") })}
         </div>
