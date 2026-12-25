@@ -138,6 +138,18 @@ function verlaufSvg(v: Verlauf, gewaehlt: number, e: Einheit): SVGSVGElement {
 
 // «Handy»-Ansicht: schmale Bildschirme, oder Touch-Geräte ohne Maus bis 1200 px. Letzteres deckt aufgeklappte Falt-Handys
 // (Surface Duo, Galaxy Z Fold: 880–1100 px breit) ab, die sonst als Desktop gelten würden.
+// Meerfarbe des Kartenstils: Safari färbt damit die Flächen neben und unter der Seite ein (sonst helle Balken).
+const MEER = "#9ebdff";
+// Abstände zu Kamera, runden Ecken und Browserleiste. Die Karte läuft darunter durch, nur die Bedienelemente weichen aus.
+const RAND_CSS = `
+.ik-karte{--s-t:0px;--s-r:0px;--s-b:0px;--s-l:0px}
+.ik-randlos{--s-t:env(safe-area-inset-top,0px);--s-r:env(safe-area-inset-right,0px);--s-l:env(safe-area-inset-left,0px);--s-b:env(safe-area-inset-bottom,0px);height:100vh;height:100dvh}
+.ik-seite{--s-b:max(env(safe-area-inset-bottom,0px),calc(100lvh - 100dvh));height:100vh;height:100lvh}
+.ik-karte .maplibregl-ctrl-top-left,.ik-karte .maplibregl-ctrl-top-right{top:var(--s-t)}
+.ik-karte .maplibregl-ctrl-bottom-left,.ik-karte .maplibregl-ctrl-bottom-right{bottom:var(--s-b)}
+.ik-karte .maplibregl-ctrl-top-left,.ik-karte .maplibregl-ctrl-bottom-left{left:var(--s-l)}
+.ik-karte .maplibregl-ctrl-top-right,.ik-karte .maplibregl-ctrl-bottom-right{right:var(--s-r)}
+.ik-versteckt .maplibregl-ctrl-top-right{display:none}`;
 const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1200px)";
 
 export default function IslandKarte() {
@@ -744,10 +756,42 @@ export default function IslandKarte() {
     if (!notVollbild) return;
     const taste = (e: KeyboardEvent) => { if (e.key === "Escape") setNotVollbild(false); };
     const alt = document.body.style.overflow;
+    const altFarben = [document.documentElement.style.background, document.body.style.background];
     document.body.style.overflow = "hidden";
+    document.documentElement.style.background = MEER;
+    document.body.style.background = MEER;
     document.addEventListener("keydown", taste);
-    return () => { document.body.style.overflow = alt; document.removeEventListener("keydown", taste); };
+    return () => {
+      document.body.style.overflow = alt;
+      [document.documentElement.style.background, document.body.style.background] = altFarben;
+      document.removeEventListener("keydown", taste);
+    };
   }, [notVollbild]);
+  // Kartenmitte auf den frei sichtbaren Bereich legen (ohne Kamera- und Browserleiste), auch nach Drehen oder Aufklappen
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    const f = () => {
+      const px = (ecke: string, seite: "top" | "right" | "bottom" | "left") => {
+        const el = m.getContainer().querySelector(`.maplibregl-ctrl-${ecke}`);
+        return el ? parseFloat(getComputedStyle(el)[seite]) || 0 : 0;
+      };
+      m.setPadding({ top: px("top-left", "top"), left: px("top-left", "left"), right: px("bottom-right", "right"), bottom: px("bottom-right", "bottom") });
+    };
+    f();
+    m.on("resize", f);
+    return () => { m.off("resize", f); };
+  }, [bereit, vollbild]);
+  // Quellenangabe auf dem Handy nach 6 s zum «i» einklappen (Antippen öffnet sie wieder)
+  useEffect(() => {
+    if (!bereit || !schmal) return;
+    const id = setTimeout(() => {
+      const el = karte.current?.getContainer().querySelector(".maplibregl-ctrl-attrib");
+      el?.classList.remove("maplibregl-compact-show");
+      el?.removeAttribute("open");
+    }, 6000);
+    return () => clearTimeout(id);
+  }, [bereit, schmal]);
   const vollbildUmschalten = () => {
     const d = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
     const h = huelle.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
@@ -770,13 +814,13 @@ export default function IslandKarte() {
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
 
   return (
-    <div ref={huelle} className={versteckt ? "ik-versteckt" : undefined} style={{ position: notVollbild ? "fixed" : "relative", ...(notVollbild ? { inset: 0, zIndex: 5000 } : {}), background: "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)", height: vollbild ? "100dvh" : "min(78vh, 720px)", minHeight: 460 }}>
-      <style>{`.ik-versteckt .maplibregl-ctrl-top-right{display:none}`}</style>
+    <div ref={huelle} className={`ik-karte${vollbild ? " ik-randlos" : ""}${notVollbild ? " ik-seite" : ""}${versteckt ? " ik-versteckt" : ""}`} style={{ position: notVollbild ? "fixed" : "relative", ...(notVollbild ? { top: 0, left: 0, right: 0, zIndex: 5000 } : {}), background: vollbild ? MEER : "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: vollbild ? 0 : "1px solid rgba(255,255,255,0.15)", ...(vollbild ? {} : { height: "min(78vh, 720px)", minHeight: 460 }) }}>
+      <style>{RAND_CSS}</style>
       <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
       <canvas ref={regenCanvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
       <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
 
-      <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px)" }}>
+      <div style={{ position: "absolute", top: "calc(10px + var(--s-t))", left: "calc(10px + var(--s-l))", display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px - var(--s-l) - var(--s-r))" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {schmal && (
           <button type="button" style={knopf(false)} aria-expanded={menueOffen} onClick={() => setMenueOffen((v) => !v)}>{menueOffen ? tx("karte.menueAus") : tx("karte.menueAn")}</button>
@@ -836,7 +880,7 @@ export default function IslandKarte() {
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
       {!versteckt && (!wind || zeigeZeit || zeigeLegende) && (
-      <div style={{ position: "absolute", left: 10, right: 10, bottom: 26, background: "rgba(255,255,255,0.93)", borderRadius: 14, padding: "10px 14px", boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
+      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", background: "rgba(255,255,255,0.93)", borderRadius: 14, padding: "10px 14px", boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
         {wind && zeigeZeit ? (
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }}>
@@ -878,7 +922,7 @@ export default function IslandKarte() {
       )}
 
       {!versteckt && (fehler.length > 0 || karteFehler) && (
-        <div role="status" style={{ position: "absolute", top: "42%", left: 10, right: 10, background: "rgba(255,244,230,0.97)", color: "#8a4b00", border: "1px solid #f1d0a0", borderRadius: 10, padding: "8px 12px", fontSize: 12 }}>
+        <div role="status" style={{ position: "absolute", top: "42%", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", background: "rgba(255,244,230,0.97)", color: "#8a4b00", border: "1px solid #f1d0a0", borderRadius: 10, padding: "8px 12px", fontSize: 12 }}>
           {karteFehler ? tx(karteFehler) : tx("karte.nichtErreichbar", { liste: fehler.map((k) => tx(k)).join(", ") })}
         </div>
       )}
