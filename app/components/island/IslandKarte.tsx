@@ -7,7 +7,8 @@ import type { MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "mapli
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Station, WindRaster, RegenRaster, Webcam, StationsPrognose, OrtePrognose, Warnung, Erdbeben } from "../../lib/island/daten";
 import { wetterSymbol, type StundenWetter } from "../../lib/island/wettersymbol";
-import { ortElement, vulkanBild } from "./symbole";
+import { ortElement, startplatzBild, vulkanBild } from "./symbole";
+import { distanzKm, MAX_BOE, MAX_WIND, STARTPLAETZE, startStatus, type WindWert } from "../../lib/island/startplaetze";
 import WarnBanner from "./WarnBanner";
 import { GANZ_ISLAND, REGIONEN, regionZoom, regionenFlaechen, regionenNamen } from "../../lib/island/regionen";
 import { indexMap, mitPrognose, verlauf, type StationAnzeige, type Verlauf } from "../../lib/island/prognose";
@@ -77,6 +78,9 @@ function stationenGeoJson(st: StationAnzeige[], e: Einheit) {
     })),
   };
 }
+
+const START_FARBEN = ["#1a9641", "#e07b00", "#6b7c90", "#6b7c90"]; // passt, zu stark, Richtung falsch, kein Wert
+const startBildId = (richtungen: number[], status: number) => `sp-${START_FARBEN[status]}-${richtungen.join("_")}`;
 
 function webcamsGeoJson(cams: Webcam[]) {
   return { type: "FeatureCollection" as const, features: cams.map((c, i) => ({ type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [c.lng, c.lat] }, properties: { i } })) };
@@ -149,6 +153,7 @@ const RAND_CSS = `
 .ik-karte .maplibregl-ctrl-bottom-left,.ik-karte .maplibregl-ctrl-bottom-right{bottom:var(--s-b)}
 .ik-karte .maplibregl-ctrl-top-left,.ik-karte .maplibregl-ctrl-bottom-left{left:var(--s-l)}
 .ik-karte .maplibregl-ctrl-top-right,.ik-karte .maplibregl-ctrl-bottom-right{right:var(--s-r)}
+.ik-karte .maplibregl-popup{z-index:1} /* über den Windpartikeln */
 .ik-versteckt .maplibregl-ctrl-top-right{display:none}`;
 const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1200px)";
 
@@ -182,6 +187,7 @@ export default function IslandKarte() {
   const [warnOffen, setWarnOffen] = useState(false);
   const [zeigeSymbole, setZeigeSymbole] = useState(true);
   const [zeigeBeben, setZeigeBeben] = useState(true);
+  const [zeigeStart, setZeigeStart] = useState(true);
   // Smartphone: alle Schaltflächen ausblenden, damit mehr Karte sichtbar ist
   const [schmal, setSchmal] = useState(false);
   const [menueOffen, setMenueOffen] = useState(true);
@@ -337,6 +343,22 @@ export default function IslandKarte() {
         id: "regionen-linie", type: "line", source: "regionen", maxzoom: 8,
         paint: { "line-color": "#1f5fa8", "line-width": ["case", ["boolean", ["feature-state", "aktiv"], false], 2.4, 1.2], "line-opacity": ["case", ["boolean", ["feature-state", "aktiv"], false], 0.9, 0.5], "line-dasharray": [3, 2] },
       });
+      // Startplätze: passende immer, die übrigen erst ab Zoom 7 (sonst wird die Übersicht zu voll)
+      for (const sp of STARTPLAETZE) for (const st of [0, 1, 2]) {
+        const id = startBildId(sp.richtungen, st);
+        if (!map.hasImage(id)) map.addImage(id, startplatzBild(sp.richtungen, START_FARBEN[st]), { pixelRatio: 2 });
+      }
+      map.addSource("startplaetze", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "startplaetze", type: "symbol", source: "startplaetze",
+        filter: ["any", ["==", ["get", "status"], 0], [">=", ["zoom"], 7]],
+        layout: { "icon-image": ["get", "bild"], "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.65, 9, 1.1], "icon-allow-overlap": true, "symbol-sort-key": ["-", 0, ["get", "status"]] },
+      });
+      map.addLayer({
+        id: "startplaetze-text", type: "symbol", source: "startplaetze", minzoom: 9,
+        layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-offset": [0, 1.4], "text-anchor": "top", "text-optional": true },
+        paint: { "text-color": "#14532d", "text-halo-color": "rgba(255,255,255,0.92)", "text-halo-width": 1.6 },
+      });
       map.addLayer({
         id: "webcams", type: "symbol", source: "webcams",
         layout: { "icon-image": "kamera", "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.45, 9, 0.8], "icon-allow-overlap": false, "icon-padding": 4 },
@@ -367,7 +389,7 @@ export default function IslandKarte() {
         if (hover) map.setFeatureState({ source: "regionen", id: hover }, { hover: false });
         hover = id;
         map.setFeatureState({ source: "regionen", id }, { hover: true });
-        if (!map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams", "erdbeben"] }).length) map.getCanvas().style.cursor = "pointer";
+        if (!map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams", "erdbeben", "startplaetze"] }).length) map.getCanvas().style.cursor = "pointer";
       });
       map.on("mouseleave", "regionen-flaeche", () => {
         if (hover) map.setFeatureState({ source: "regionen", id: hover }, { hover: false });
@@ -375,7 +397,7 @@ export default function IslandKarte() {
       });
       map.on("click", "regionen-flaeche", (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
         // Klicks auf Stationen und Webcams gehören diesen, nicht der Region
-        if (map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams", "erdbeben"] }).length) return;
+        if (map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams", "erdbeben", "startplaetze"] }).length) return;
         const id = String(e.features?.[0]?.properties?.id ?? "");
         if (id) regionRef.current(id);
       });
@@ -390,7 +412,7 @@ export default function IslandKarte() {
         },
         paint: { "icon-opacity": ["interpolate", ["linear"], ["get", "alterH"], 0, 1, 168, 0.5], "text-color": "#3a0d0d", "text-halo-color": "rgba(255,255,255,0.95)", "text-halo-width": 2 },
       });
-      for (const id of ["stationen", "webcams", "erdbeben"]) {
+      for (const id of ["stationen", "webcams", "erdbeben", "startplaetze"]) {
         map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
         map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
       }
@@ -445,6 +467,29 @@ export default function IslandKarte() {
           el("div", { style: "color:#5b7491;font-size:11px;margin-top:6px" }, [uebersetze(spracheRef.current, "popup.bild")]),
         ]);
         new Popup({ maxWidth: "330px" }).setLngLat(e.lngLat).setDOMContent(inhalt).addTo(map);
+      });
+      map.on("click", "startplaetze", (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
+        const f = e.features?.[0];
+        if (!f || map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams", "erdbeben"] }).length) return; // die liegen obenauf
+        const p = f.properties as Record<string, string | number>;
+        const sp = STARTPLAETZE[Number(p.i)];
+        if (!sp) return;
+        const tt = (k: TextSchluessel, w?: Record<string, string | number>) => uebersetze(spracheRef.current, k, w);
+        const zeile = (k: string, v: string) => el("div", {}, [el("span", { style: "color:#5b7491" }, [`${k}: `]), v]);
+        const E = einheitRef.current, einh = E === "kmh" ? "km/h" : "m/s", status = Number(p.status);
+        const link = (href: string, name: string) => el("a", { href, target: "_blank", rel: "noopener noreferrer", style: "color:#2f78c6;font-weight:600" }, [name]);
+        const inhalt = el("div", { style: "font:13px/1.5 system-ui,sans-serif;color:#0b1b2e;min-width:180px" }, [
+          el("strong", { style: "font-size:14px" }, [`🪂 ${sp.name}`]),
+          el("div", { style: `color:${START_FARBEN[status]};font-weight:700` }, [tt(status === 0 ? "start.passt" : status === 1 ? "start.stark" : status === 2 ? "start.falsch" : "start.unbekannt")]),
+          zeile(tt("start.richtung"), sp.richtungen.length === 16 ? tt("start.alle") : sp.richtungen.map((x) => RICHTUNGEN[spracheRef.current][x]).join(", ")),
+          ...(status < 3 ? [
+            zeile(tt("popup.wind"), `${text(Number(p.wind), E)} ${einh} ${tt("popup.aus")} ${richtungWort(Number(p.richtung), spracheRef.current)}${Number(p.boe) >= 0 ? `, ${tt("popup.boeen")} ${text(Number(p.boe), E)} ${einh}` : ""}`),
+            el("div", { style: "color:#5b7491;font-size:11px" }, [p.station ? tt("start.vonStation", { name: String(p.station), km: Math.max(1, Math.round(Number(p.km))) }) : tt("start.vonModell", { zeit: stundeLabel(String(p.zeit), spracheRef.current) })]),
+          ] : []),
+          el("div", { style: "margin-top:6px" }, [link(`https://www.google.com/maps/search/?api=1&query=${sp.lat},${sp.lng}`, tt("start.karte"))]),
+          el("div", { style: "color:#5b7491;font-size:11px;margin-top:6px" }, [tt("start.hinweis", { wind: text(MAX_WIND, E), boe: text(MAX_BOE, E), einh })]),
+        ]);
+        new Popup({ maxWidth: "280px" }).setLngLat([sp.lng, sp.lat]).setDOMContent(inhalt).addTo(map);
       });
       map.on("click", "erdbeben", (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
         const f = e.features?.[0];
@@ -590,6 +635,36 @@ export default function IslandKarte() {
     const anzeige = zeigePrognose && prognose ? mitPrognose(stationen, prognose, prognoseRef.current?.idx ?? new Map(), zeit) : stationen;
     (m.getSource("stationen") as GeoJSONSource | undefined)?.setData(stationenGeoJson(anzeige, einheit));
   }, [bereit, stationen, einheit, zeigePrognose, prognose, wind, t]);
+
+  // Startplätze: Wind der nächsten Messstation (≤ 10 km, nicht älter als 3 h), sonst und für spätere Stunden das Modellraster
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    const jetzt = Date.now(), zeit = wind?.zeiten[t] ?? "";
+    const brauchbar = t !== start ? [] : stationen.filter((s) => s.richtung != null && s.zeit && Math.abs(jetzt - Date.parse(/Z|[+-]\d\d:\d\d$/.test(s.zeit) ? s.zeit : `${s.zeit}Z`)) < 3 * 3600_000);
+    const features = STARTPLAETZE.map((sp, i) => {
+      let naechste: Station | null = null, km = 10;
+      for (const s of brauchbar) {
+        const d = distanzKm(sp.lat, sp.lng, s.lat, s.lng);
+        if (d <= km) { km = d; naechste = s; }
+      }
+      let w: WindWert | null = null;
+      if (naechste) w = { wind: naechste.wind, boe: naechste.boe, richtung: naechste.richtung ?? 0 };
+      else if (wind) {
+        const uv = windBei(wind, t, sp.lat, sp.lng);
+        const zelle = Math.round((sp.lat - wind.lat0) / wind.dlat) * wind.nx + Math.round((sp.lng - wind.lng0) / wind.dlng);
+        if (uv) w = { wind: Math.hypot(uv.u, uv.v), boe: wind.boe[t]?.[zelle] ?? null, richtung: ((Math.atan2(-uv.u, -uv.v) * 180) / Math.PI + 360) % 360 };
+      }
+      const status = startStatus(sp.richtungen, w);
+      return {
+        type: "Feature" as const,
+        geometry: { type: "Point" as const, coordinates: [sp.lng, sp.lat] },
+        properties: { i, name: sp.name, status, bild: startBildId(sp.richtungen, status), wind: w?.wind ?? -1, boe: w?.boe ?? -1, richtung: w?.richtung ?? 0, station: naechste?.name ?? "", km, zeit },
+      };
+    });
+    (m.getSource("startplaetze") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
+    for (const id of ["startplaetze", "startplaetze-text"]) m.setLayoutProperty(id, "visibility", zeigeStart ? "visible" : "none");
+  }, [bereit, stationen, wind, t, start, zeigeStart]);
 
   // Stationsprognose erst beim ersten Einschalten laden (spart Abrufe bei Open-Meteo)
   useEffect(() => {
@@ -836,6 +911,7 @@ export default function IslandKarte() {
           <button type="button" style={knopf(zeigePrognose)} aria-pressed={zeigePrognose} onClick={() => setZeigePrognose((v) => !v)}>{tx("karte.stationsPrognose")}{prognoseLaedt ? " …" : ""}</button>
         )}
         <button type="button" style={knopf(zeigeKameras)} aria-pressed={zeigeKameras} onClick={() => setZeigeKameras((v) => !v)}>{tx("karte.webcams")}{webcams.length ? ` (${webcams.length})` : ""}</button>
+        <button type="button" style={knopf(zeigeStart)} aria-pressed={zeigeStart} onClick={() => setZeigeStart((v) => !v)}>{tx("karte.startplaetze")} ({STARTPLAETZE.length})</button>
         {bebenDaten && (
           <button type="button" style={knopf(zeigeBeben)} aria-pressed={zeigeBeben} onClick={() => setZeigeBeben((v) => !v)}>{tx("karte.erdbeben")} ({bebenDaten.length})</button>
         )}

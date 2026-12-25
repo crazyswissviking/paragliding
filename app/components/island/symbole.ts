@@ -64,3 +64,19 @@ export function ortElement(name: string, s: Wettersymbol, tempText: string, tite
   e.append(l);
   return e;
 }
+
+// Startplatz: Ring mit gefüllten Sektoren der fliegbaren Windrichtungen (Index 0 = N, je 22,5°)
+export function startplatzBild(richtungen: number[], farbe: string): ImageData {
+  const c = document.createElement("canvas");
+  c.width = c.height = 52;
+  const x = c.getContext("2d")!;
+  x.translate(26, 26);
+  x.beginPath(); x.arc(0, 0, 21, 0, Math.PI * 2); x.fillStyle = "rgba(255,255,255,0.88)"; x.fill();
+  x.fillStyle = farbe;
+  for (const r of richtungen) {
+    const mitte = (r * 22.5 - 90) * (Math.PI / 180), halb = 11.6 * (Math.PI / 180);
+    x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 21, mitte - halb, mitte + halb); x.closePath(); x.fill();
+  }
+  x.beginPath(); x.arc(0, 0, 21, 0, Math.PI * 2); x.lineWidth = 4.5; x.strokeStyle = farbe; x.stroke();
+  return x.getImageData(0, 0, 52, 52);
+}
