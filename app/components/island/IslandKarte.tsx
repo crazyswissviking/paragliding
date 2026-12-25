@@ -118,7 +118,9 @@ export default function IslandKarte() {
   const [zeigeZeit, setZeigeZeit] = useState(true);
   const [zeigeRegen, setZeigeRegen] = useState(false);
   const [zeigeLegende, setZeigeLegende] = useState(true);
-  const [vollbild, setVollbild] = useState(false);
+  const [echtVollbild, setVollbild] = useState(false); // Browser-Vollbild (Fullscreen API)
+  const [notVollbild, setNotVollbild] = useState(false); // Ersatz, wenn der Browser (z. B. iPhone) kein Element-Vollbild kann
+  const vollbild = echtVollbild || notVollbild;
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
   // Daten laden
@@ -403,18 +405,44 @@ export default function IslandKarte() {
     };
   }, [bereit]);
 
-  // Vollbild
+  // Vollbild: zuerst die Fullscreen-API (auch mit webkit-Präfix), sonst Ersatz über die ganze Seite
   useEffect(() => {
     const f = () => {
-      setVollbild(document.fullscreenElement === huelle.current);
+      const d = document as Document & { webkitFullscreenElement?: Element | null };
+      setVollbild((d.fullscreenElement ?? d.webkitFullscreenElement) === huelle.current);
       setTimeout(() => karte.current?.resize(), 80);
     };
     document.addEventListener("fullscreenchange", f);
-    return () => document.removeEventListener("fullscreenchange", f);
+    document.addEventListener("webkitfullscreenchange", f);
+    return () => {
+      document.removeEventListener("fullscreenchange", f);
+      document.removeEventListener("webkitfullscreenchange", f);
+    };
   }, []);
+  useEffect(() => {
+    setTimeout(() => karte.current?.resize(), 80);
+    if (!notVollbild) return;
+    const taste = (e: KeyboardEvent) => { if (e.key === "Escape") setNotVollbild(false); };
+    const alt = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", taste);
+    return () => { document.body.style.overflow = alt; document.removeEventListener("keydown", taste); };
+  }, [notVollbild]);
   const vollbildUmschalten = () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else huelle.current?.requestFullscreen().catch(() => {});
+    const d = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+    const h = huelle.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
+    if (notVollbild) { setNotVollbild(false); return; }
+    if (d.fullscreenElement || d.webkitFullscreenElement) {
+      if (d.exitFullscreen) d.exitFullscreen().catch(() => {});
+      else d.webkitExitFullscreen?.();
+      return;
+    }
+    const ersatz = () => setNotVollbild(true);
+    try {
+      if (h?.requestFullscreen) h.requestFullscreen().catch(ersatz);
+      else if (h?.webkitRequestFullscreen) h.webkitRequestFullscreen();
+      else ersatz();
+    } catch { ersatz(); }
   };
 
   const max = wind ? wind.zeiten.length - 1 : 0;
@@ -422,7 +450,7 @@ export default function IslandKarte() {
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
 
   return (
-    <div ref={huelle} style={{ position: "relative", background: "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)", height: vollbild ? "100vh" : "min(78vh, 720px)", minHeight: 460 }}>
+    <div ref={huelle} style={{ position: notVollbild ? "fixed" : "relative", ...(notVollbild ? { inset: 0, zIndex: 5000 } : {}), background: "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)", height: vollbild ? "100dvh" : "min(78vh, 720px)", minHeight: 460 }}>
       <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
       <canvas ref={regenCanvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
       <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
