@@ -13,12 +13,9 @@ export function regenBei(w: RegenRaster, t: number, lat: number, lng: number): n
 
 // Farbskala Niederschlag: [mm/h, r, g, b, Deckkraft]
 const REGEN_STUFEN: [number, number, number, number, number][] = [
-  [0.1, 130, 200, 255, 0.3],
-  [0.5, 70, 150, 255, 0.5],
-  [1, 30, 90, 230, 0.6],
-  [2.5, 115, 60, 210, 0.66],
-  [5, 200, 40, 170, 0.72],
-  [10, 255, 60, 90, 0.78],
+  [0.1, 140, 205, 255, 0.3],
+  [1, 50, 120, 240, 0.55],
+  [5, 140, 50, 200, 0.72],
 ];
 export function regenFarbe(mm: number): [number, number, number, number] | null {
   if (mm < REGEN_STUFEN[0][0]) return null;
@@ -30,4 +27,4 @@ export function regenFarbe(mm: number): [number, number, number, number] | null 
   const mix = (k: 1 | 2 | 3 | 4) => S[i][k] + (S[i + 1][k] - S[i][k]) * f;
   return [mix(1), mix(2), mix(3), mix(4)];
 }
-export const REGEN_LEGENDE = [0.1, 0.5, 1, 2.5, 5, 10];
+export const REGEN_LEGENDE = [0.1, 1, 5];
