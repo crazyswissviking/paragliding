@@ -8,7 +8,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { Station, WindRaster, RegenRaster, Webcam, StationsPrognose, OrtePrognose, Warnung, Erdbeben } from "../../lib/island/daten";
 import { wetterSymbol, type StundenWetter } from "../../lib/island/wettersymbol";
 import { ortElement, startplatzBild, vulkanBild } from "./symbole";
-import { distanzKm, MAX_BOE, MAX_WIND, STARTPLAETZE, startStatus, type WindWert } from "../../lib/island/startplaetze";
+import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import WarnBanner from "./WarnBanner";
 import { GANZ_ISLAND, REGIONEN, regionZoom, regionenFlaechen, regionenNamen } from "../../lib/island/regionen";
 import { indexMap, mitPrognose, verlauf, type StationAnzeige, type Verlauf } from "../../lib/island/prognose";
@@ -188,6 +188,17 @@ export default function IslandKarte() {
   const [zeigeSymbole, setZeigeSymbole] = useState(true);
   const [zeigeBeben, setZeigeBeben] = useState(true);
   const [zeigeStart, setZeigeStart] = useState(true);
+  const [startplaetze, setStartplaetze] = useState<Startplatz[]>([]);
+  const startRef = useRef<Startplatz[]>([]);
+  useEffect(() => {
+    let weg = false;
+    const setzen = (l: Startplatz[]) => { if (!weg) { startRef.current = l; setStartplaetze(l); } };
+    fetch("/api/island/startplaetze")
+      .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<Startplatz[]>; })
+      .then(setzen)
+      .catch(() => setzen(STARTPLAETZE));
+    return () => { weg = true; };
+  }, []);
   // Smartphone: alle Schaltflächen ausblenden, damit mehr Karte sichtbar ist
   const [schmal, setSchmal] = useState(false);
   const [menueOffen, setMenueOffen] = useState(true);
@@ -344,10 +355,6 @@ export default function IslandKarte() {
         paint: { "line-color": "#1f5fa8", "line-width": ["case", ["boolean", ["feature-state", "aktiv"], false], 2.4, 1.2], "line-opacity": ["case", ["boolean", ["feature-state", "aktiv"], false], 0.9, 0.5], "line-dasharray": [3, 2] },
       });
       // Startplätze: passende immer, die übrigen erst ab Zoom 7 (sonst wird die Übersicht zu voll)
-      for (const sp of STARTPLAETZE) for (const st of [0, 1, 2]) {
-        const id = startBildId(sp.richtungen, st);
-        if (!map.hasImage(id)) map.addImage(id, startplatzBild(sp.richtungen, START_FARBEN[st]), { pixelRatio: 2 });
-      }
       map.addSource("startplaetze", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
         id: "startplaetze", type: "symbol", source: "startplaetze",
@@ -472,22 +479,35 @@ export default function IslandKarte() {
         const f = e.features?.[0];
         if (!f || map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams", "erdbeben"] }).length) return; // die liegen obenauf
         const p = f.properties as Record<string, string | number>;
-        const sp = STARTPLAETZE[Number(p.i)];
+        const sp = startRef.current[Number(p.i)];
         if (!sp) return;
         const tt = (k: TextSchluessel, w?: Record<string, string | number>) => uebersetze(spracheRef.current, k, w);
         const zeile = (k: string, v: string) => el("div", {}, [el("span", { style: "color:#5b7491" }, [`${k}: `]), v]);
         const E = einheitRef.current, einh = E === "kmh" ? "km/h" : "m/s", status = Number(p.status);
+        const g = grenzen(sp), sp1 = spracheRef.current;
+        const beschreibung = (sp1 === "en" ? sp.beschreibung_en : sp1 === "is" ? sp.beschreibung_is : sp.beschreibung) || (sp1 === "is" && sp.beschreibung_en) || sp.beschreibung || sp.beschreibung_en || sp.beschreibung_is || "";
+        const bilder = (sp.bilder ?? []).filter((b) => b.startsWith("https://"));
         const link = (href: string, name: string) => el("a", { href, target: "_blank", rel: "noopener noreferrer", style: "color:#2f78c6;font-weight:600" }, [name]);
-        const inhalt = el("div", { style: "font:13px/1.5 system-ui,sans-serif;color:#0b1b2e;min-width:180px" }, [
+        const inhalt = el("div", { style: "font:13px/1.5 system-ui,sans-serif;color:#0b1b2e;min-width:180px;max-height:45vh;overflow-y:auto" }, [
           el("strong", { style: "font-size:14px" }, [`🪂 ${sp.name}`]),
           el("div", { style: `color:${START_FARBEN[status]};font-weight:700` }, [tt(status === 0 ? "start.passt" : status === 1 ? "start.stark" : status === 2 ? "start.falsch" : "start.unbekannt")]),
-          zeile(tt("start.richtung"), sp.richtungen.length === 16 ? tt("start.alle") : sp.richtungen.map((x) => RICHTUNGEN[spracheRef.current][x]).join(", ")),
+          zeile(tt("start.richtung"), sp.richtungen.length === 0 ? "–" : sp.richtungen.length === 16 ? tt("start.alle") : sp.richtungen.map((x) => RICHTUNGEN[spracheRef.current][x]).join(", ")),
           ...(status < 3 ? [
             zeile(tt("popup.wind"), `${text(Number(p.wind), E)} ${einh} ${tt("popup.aus")} ${richtungWort(Number(p.richtung), spracheRef.current)}${Number(p.boe) >= 0 ? `, ${tt("popup.boeen")} ${text(Number(p.boe), E)} ${einh}` : ""}`),
             el("div", { style: "color:#5b7491;font-size:11px" }, [p.station ? tt("start.vonStation", { name: String(p.station), km: Math.max(1, Math.round(Number(p.km))) }) : tt("start.vonModell", { zeit: stundeLabel(String(p.zeit), spracheRef.current) })]),
           ] : []),
+          ...(bilder.length ? [el("div", { style: "display:flex;gap:6px;overflow-x:auto;margin-top:6px" }, bilder.map((b) => el("img", { src: b, alt: sp.name, loading: "lazy", style: `height:130px;border-radius:8px;object-fit:cover;flex:none;${bilder.length === 1 ? "width:100%" : "width:190px"}` })))] : []),
+          ...(beschreibung ? [el("div", { style: "margin-top:6px;white-space:pre-line" }, [beschreibung])] : []),
+          ...(sp.gefahren ? [el("div", { style: "margin-top:6px;background:#fff3e0;color:#7a4300;border-radius:8px;padding:5px 8px;white-space:pre-line" }, [`⚠️ ${sp.gefahren}`])] : []),
+          ...(sp.schwierigkeit ? [zeile(tt("start.schwierigkeit"), tt(`start.${sp.schwierigkeit}`))] : []),
+          ...(sp.hoehe != null ? [zeile(tt("popup.hoehe"), `${sp.hoehe} m`)] : []),
+          ...(sp.zustieg ? [zeile(tt("start.zustieg"), sp.zustieg)] : []),
+          ...(sp.parkplatz ? [zeile(tt("start.parkplatz"), sp.parkplatz)] : []),
+          ...(sp.landeplatz ? [zeile(tt("start.landeplatz"), sp.landeplatz)] : []),
           el("div", { style: "margin-top:6px" }, [link(`https://www.google.com/maps/search/?api=1&query=${sp.lat},${sp.lng}`, tt("start.karte"))]),
-          el("div", { style: "color:#5b7491;font-size:11px;margin-top:6px" }, [tt("start.hinweis", { wind: text(MAX_WIND, E), boe: text(MAX_BOE, E), einh })]),
+          ...(sp.park_lat != null && sp.park_lng != null ? [el("div", {}, [link(`https://www.google.com/maps/dir/?api=1&destination=${sp.park_lat},${sp.park_lng}`, tt("start.zumParkplatz"))])] : []),
+          el("div", { style: "color:#5b7491;font-size:11px;margin-top:6px" }, [tt("start.hinweis", { wind: text(g.wind, E), boe: text(g.boe, E), einh })]),
+          ...(sp.geprueft_am ? [el("div", { style: "color:#5b7491;font-size:11px" }, [tt("start.geprueft", { datum: sp.geprueft_am.split("-").reverse().join(".") })])] : []),
         ]);
         new Popup({ maxWidth: "280px" }).setLngLat([sp.lng, sp.lat]).setDOMContent(inhalt).addTo(map);
       });
@@ -642,7 +662,7 @@ export default function IslandKarte() {
     if (!m || !bereit) return;
     const jetzt = Date.now(), zeit = wind?.zeiten[t] ?? "";
     const brauchbar = t !== start ? [] : stationen.filter((s) => s.richtung != null && s.zeit && Math.abs(jetzt - Date.parse(/Z|[+-]\d\d:\d\d$/.test(s.zeit) ? s.zeit : `${s.zeit}Z`)) < 3 * 3600_000);
-    const features = STARTPLAETZE.map((sp, i) => {
+    const features = startplaetze.map((sp, i) => {
       let naechste: Station | null = null, km = 10;
       for (const s of brauchbar) {
         const d = distanzKm(sp.lat, sp.lng, s.lat, s.lng);
@@ -655,16 +675,18 @@ export default function IslandKarte() {
         const zelle = Math.round((sp.lat - wind.lat0) / wind.dlat) * wind.nx + Math.round((sp.lng - wind.lng0) / wind.dlng);
         if (uv) w = { wind: Math.hypot(uv.u, uv.v), boe: wind.boe[t]?.[zelle] ?? null, richtung: ((Math.atan2(-uv.u, -uv.v) * 180) / Math.PI + 360) % 360 };
       }
-      const status = startStatus(sp.richtungen, w);
+      const status = startStatus(sp.richtungen, w, grenzen(sp));
+      const bildId = startBildId(sp.richtungen, status);
+      if (!m.hasImage(bildId)) m.addImage(bildId, startplatzBild(sp.richtungen, START_FARBEN[status]), { pixelRatio: 2 });
       return {
         type: "Feature" as const,
         geometry: { type: "Point" as const, coordinates: [sp.lng, sp.lat] },
-        properties: { i, name: sp.name, status, bild: startBildId(sp.richtungen, status), wind: w?.wind ?? -1, boe: w?.boe ?? -1, richtung: w?.richtung ?? 0, station: naechste?.name ?? "", km, zeit },
+        properties: { i, name: sp.name, status, bild: bildId, wind: w?.wind ?? -1, boe: w?.boe ?? -1, richtung: w?.richtung ?? 0, station: naechste?.name ?? "", km, zeit },
       };
     });
     (m.getSource("startplaetze") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
     for (const id of ["startplaetze", "startplaetze-text"]) m.setLayoutProperty(id, "visibility", zeigeStart ? "visible" : "none");
-  }, [bereit, stationen, wind, t, start, zeigeStart]);
+  }, [bereit, startplaetze, stationen, wind, t, start, zeigeStart]);
 
   // Stationsprognose erst beim ersten Einschalten laden (spart Abrufe bei Open-Meteo)
   useEffect(() => {
@@ -911,7 +933,7 @@ export default function IslandKarte() {
           <button type="button" style={knopf(zeigePrognose)} aria-pressed={zeigePrognose} onClick={() => setZeigePrognose((v) => !v)}>{tx("karte.stationsPrognose")}{prognoseLaedt ? " …" : ""}</button>
         )}
         <button type="button" style={knopf(zeigeKameras)} aria-pressed={zeigeKameras} onClick={() => setZeigeKameras((v) => !v)}>{tx("karte.webcams")}{webcams.length ? ` (${webcams.length})` : ""}</button>
-        <button type="button" style={knopf(zeigeStart)} aria-pressed={zeigeStart} onClick={() => setZeigeStart((v) => !v)}>{tx("karte.startplaetze")} ({STARTPLAETZE.length})</button>
+        {startplaetze.length > 0 && <button type="button" style={knopf(zeigeStart)} aria-pressed={zeigeStart} onClick={() => setZeigeStart((v) => !v)}>{tx("karte.startplaetze")} ({startplaetze.length})</button>}
         {bebenDaten && (
           <button type="button" style={knopf(zeigeBeben)} aria-pressed={zeigeBeben} onClick={() => setZeigeBeben((v) => !v)}>{tx("karte.erdbeben")} ({bebenDaten.length})</button>
         )}
