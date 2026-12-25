@@ -218,7 +218,7 @@ async function zwischen<T>(schluessel: string, maxAlterMs: number, lade: () => P
 }
 
 export const ladeRegen = () => zwischen("regen", 3 * 3600_000, async () => parseRegen(await Promise.all(regenUrls().map((u) => json(u)))));
-export const ladeWind = () => zwischen("wind", 30 * 60_000, async () => parseWind(await json(windUrl())));
+export const ladeWind = () => zwischen("wind", 2 * 3600_000, async () => parseWind(await json(windUrl())));
 const ladeVegagerdin = () => zwischen("stationen-vg", 5 * 60_000, async () => parseStationen(await json("https://gagnaveita.vegagerdin.is/api/vedur2014_1")));
 const ladeStationsliste = () => zwischen("stationsliste-vedur", 24 * 3600_000, () => json(VEDUR_STATIONEN_URL));
 const ladeWetteramt = () => zwischen("stationen-vedur", 10 * 60_000, async () => parseWetteramt(await ladeStationsliste(), await json(VEDUR_MESSUNGEN_URL)));
@@ -231,4 +231,41 @@ export async function ladeStationen(): Promise<Station[]> {
   if (ve.status === "rejected") console.error("Island/Wetteramt:", ve.reason instanceof Error ? ve.reason.message : ve.reason);
   return ohneDoppelte(vg.status === "fulfilled" ? vg.value : [], ve.status === "fulfilled" ? ve.value : []);
 }
+// --- Windprognose für die Stationen (Open-Meteo, je Station ein Ort, 48 h) ---
+export type StationsPrognose = {
+  abgerufen: string;
+  zeiten: string[]; // UTC "YYYY-MM-DDTHH:MM"
+  ids: number[]; // Station-IDs, gleiche Reihenfolge wie f/d/g
+  f: (number | null)[][]; // je Station, je Stunde: Wind m/s
+  d: (number | null)[][]; // Richtung, aus der der Wind kommt (Grad)
+  g: (number | null)[][]; // Böen m/s
+};
+const PROGNOSE_BLOCK = 100;
+export function prognoseUrls(st: { lat: number; lng: number }[]): string[] {
+  const urls: string[] = [];
+  const r = (x: number) => Math.round(x * 1000) / 1000;
+  for (let a = 0; a < st.length; a += PROGNOSE_BLOCK) {
+    const b = st.slice(a, a + PROGNOSE_BLOCK);
+    urls.push(`https://api.open-meteo.com/v1/forecast?latitude=${b.map((s) => r(s.lat)).join(",")}&longitude=${b.map((s) => r(s.lng)).join(",")}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=2&timezone=GMT`);
+  }
+  return urls;
+}
+export function parseStationsprognose(ids: number[], bloecke: unknown[], abgerufen = new Date().toISOString()): StationsPrognose {
+  const liste = bloecke.flatMap((b) => (Array.isArray(b) ? b : [b])) as OmEintrag[];
+  if (liste.length !== ids.length) throw new Error(`Open-Meteo: ${liste.length} statt ${ids.length} Stationen`);
+  const zeiten = liste[0]?.hourly?.time;
+  if (!Array.isArray(zeiten) || !zeiten.length) throw new Error("Open-Meteo: keine Stundenwerte");
+  const zahlen = (a: (number | null)[] | undefined, stellen: number) =>
+    zeiten.map((_, t) => (typeof a?.[t] === "number" ? Math.round((a[t] as number) * 10 ** stellen) / 10 ** stellen : null));
+  return {
+    abgerufen, zeiten, ids,
+    f: liste.map((e) => zahlen(e.hourly?.wind_speed_10m, 1)),
+    d: liste.map((e) => zahlen(e.hourly?.wind_direction_10m, 0)),
+    g: liste.map((e) => zahlen(e.hourly?.wind_gusts_10m, 1)),
+  };
+}
+export const ladeStationsprognose = () => zwischen("stationsprognose", 3 * 3600_000, async () => {
+  const st = (await ladeStationen()).slice().sort((a, b) => a.id - b.id);
+  return parseStationsprognose(st.map((s) => s.id), await Promise.all(prognoseUrls(st).map((u) => json(u))));
+});
 export const ladeWebcams = () => zwischen("webcams", 6 * 3600_000, async () => parseWebcams(await json("https://gagnaveita.vegagerdin.is/api/vefmyndavelar2014_1")));

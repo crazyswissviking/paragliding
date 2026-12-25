@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { AttributionControl, GeoJSONSource, Map as MapLibreMap, NavigationControl, Popup } from "maplibre-gl";
 import type { MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Station, WindRaster, RegenRaster, Webcam } from "../../lib/island/daten";
+import type { Station, WindRaster, RegenRaster, Webcam, StationsPrognose } from "../../lib/island/daten";
+import { indexMap, mitPrognose, verlauf, type StationAnzeige, type Verlauf } from "../../lib/island/prognose";
 import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
 import { useT } from "../../lib/i18n/client";
 import { FORMAT_LOCALE, type Sprache } from "../../lib/i18n/sprachen";
@@ -62,13 +63,13 @@ function kameraBild(): ImageData {
   return x.getImageData(0, 0, 40, 40);
 }
 
-function stationenGeoJson(st: Station[], e: Einheit) {
+function stationenGeoJson(st: StationAnzeige[], e: Einheit) {
   return {
     type: "FeatureCollection" as const,
     features: [...st].sort((a, b) => b.wind - a.wind).map((s) => ({
       type: "Feature" as const,
       geometry: { type: "Point" as const, coordinates: [s.lng, s.lat] },
-      properties: { id: s.id, name: s.name, wind: s.wind, boe: s.boe ?? -1, richtung: s.richtung ?? 0, hatR: s.richtung != null, temp: s.temp ?? -999, feuchte: s.feuchte ?? -1, hoehe: s.hoehe ?? -1, zeit: s.zeit ?? "", quelle: s.quelle ?? "", label: text(s.wind, e) },
+      properties: { id: s.id, name: s.name, wind: s.wind, boe: s.boe ?? -1, richtung: s.richtung ?? 0, hatR: s.richtung != null, temp: s.temp ?? -999, feuchte: s.feuchte ?? -1, hoehe: s.hoehe ?? -1, zeit: s.zeit ?? "", quelle: s.quelle ?? "", label: text(s.wind, e), prog: s.prognose === true, mWind: s.mess?.wind ?? -1, mBoe: s.mess?.boe ?? -1, mRichtung: s.mess?.richtung ?? -1 },
     })),
   };
 }
@@ -89,6 +90,48 @@ const stundeLabel = (iso: string, sprache: Sprache) => {
   return d.toLocaleString(FORMAT_LOCALE[sprache], { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 };
 
+const SVG = "http://www.w3.org/2000/svg";
+// kleine Kurve: Wind (blau) und Böen (orange) über 48 h, senkrechte Linie = gewählte Stunde
+function verlaufSvg(v: Verlauf, gewaehlt: number, e: Einheit): SVGSVGElement {
+  const B = 236, H = 64, L = 26, O = 6, U = 14;
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", `0 0 ${B} ${H}`);
+  svg.setAttribute("width", String(B));
+  svg.setAttribute("height", String(H));
+  svg.setAttribute("style", "display:block;margin-top:6px");
+  const n = Math.max(1, v.zeiten.length - 1);
+  const vals = [...v.f, ...v.g].filter((x): x is number => typeof x === "number").map((x) => umrechnen(x, e));
+  const max = Math.max(e === "kmh" ? 20 : 5, ...vals) * 1.08;
+  const x = (i: number) => L + (i / n) * (B - L - 2);
+  const y = (w: number) => H - U - (umrechnen(w, e) / max) * (H - U - O);
+  const neu = (tag: string, a: Record<string, string>, t?: string) => {
+    const k = document.createElementNS(SVG, tag);
+    for (const [n2, w] of Object.entries(a)) k.setAttribute(n2, w);
+    if (t) k.textContent = t;
+    svg.append(k);
+  };
+  neu("line", { x1: String(L), x2: String(B - 2), y1: String(H - U), y2: String(H - U), stroke: "#c6d6e6" });
+  neu("text", { x: "0", y: String(O + 6), "font-size": "9", fill: "#5b7491" }, String(Math.round(max)));
+  neu("text", { x: "0", y: String(H - U), "font-size": "9", fill: "#5b7491" }, "0");
+  v.zeiten.forEach((z, i) => {
+    const h = Number(z.slice(11, 13));
+    if (h % 12 === 0) neu("text", { x: String(x(i)), y: String(H - 3), "font-size": "9", "text-anchor": "middle", fill: "#5b7491" }, h === 0 ? z.slice(8, 10) + "." : "12");
+  });
+  const pfad = (a: (number | null)[]) => {
+    let d = "", offen = false;
+    a.forEach((w, i) => {
+      if (typeof w !== "number") { offen = false; return; }
+      d += `${offen ? "L" : "M"}${x(i).toFixed(1)},${y(w).toFixed(1)}`;
+      offen = true;
+    });
+    return d;
+  };
+  neu("path", { d: pfad(v.g), fill: "none", stroke: "#f6a03a", "stroke-width": "1.3" });
+  neu("path", { d: pfad(v.f), fill: "none", stroke: "#2f78c6", "stroke-width": "2" });
+  if (gewaehlt >= 0) neu("line", { x1: String(x(gewaehlt)), x2: String(x(gewaehlt)), y1: String(O), y2: String(H - U), stroke: "#0b1b2e", "stroke-dasharray": "3 2" });
+  return svg;
+}
+
 export default function IslandKarte() {
   const { sprache, t: tx } = useT();
   const spracheRef = useRef<Sprache>(sprache);
@@ -102,10 +145,14 @@ export default function IslandKarte() {
   const zeigeWindRef = useRef(true);
   const einheitRef = useRef<Einheit>("kmh");
   const camsRef = useRef<Webcam[]>([]);
+  const prognoseRef = useRef<{ p: StationsPrognose; idx: Map<number, number> } | null>(null);
 
   const [bereit, setBereit] = useState(false);
   const [wind, setWind] = useState<WindRaster | null>(null);
   const [regenDaten, setRegenDaten] = useState<RegenRaster | null>(null);
+  const [prognose, setPrognose] = useState<StationsPrognose | null>(null);
+  const [zeigePrognose, setZeigePrognose] = useState(false);
+  const [prognoseLaedt, setPrognoseLaedt] = useState(false);
   const [stationen, setStationen] = useState<Station[]>([]);
   const [webcams, setWebcams] = useState<Webcam[]>([]);
   const [fehler, setFehler] = useState<TextSchluessel[]>([]);
@@ -212,17 +259,26 @@ export default function IslandKarte() {
         const p = f.properties as Record<string, string | number | boolean>;
         const tt = (k: TextSchluessel, w?: Record<string, string | number>) => uebersetze(spracheRef.current, k, w);
         const zeile = (k: string, v: string) => el("div", {}, [el("span", { style: "color:#5b7491" }, [`${k}: `]), v]);
+        const E = einheitRef.current, einh = E === "kmh" ? "km/h" : "m/s";
+        const prog = p.prog === true;
+        const zeit = windRef.current?.zeiten[tRef.current] ?? "";
+        const windText = (w: number, b: number, r: number, hat: boolean) => `${text(w, E)} ${einh}${hat ? ` ${tt("popup.aus")} ${richtungWort(r, spracheRef.current)}` : ""}${b >= 0 ? `, ${tt("popup.boeen")} ${text(b, E)} ${einh}` : ""}`;
+        const pr = prognoseRef.current;
+        const vl = prog && pr ? verlauf(pr.p, pr.idx, Number(p.id)) : null;
         const inhalt = el("div", { style: "font:13px/1.5 system-ui,sans-serif;color:#0b1b2e;min-width:170px" }, [
           el("strong", { style: "font-size:14px" }, [String(p.name)]),
-          zeile(tt("popup.wind"), `${text(Number(p.wind), einheitRef.current)} ${einheitRef.current === "kmh" ? "km/h" : "m/s"}${p.hatR ? ` ${tt("popup.aus")} ${richtungWort(Number(p.richtung), spracheRef.current)}` : ""}`),
-          ...(Number(p.boe) >= 0 ? [zeile(tt("popup.boeen"), `${text(Number(p.boe), einheitRef.current)} ${einheitRef.current === "kmh" ? "km/h" : "m/s"}`)] : []),
+          ...(prog ? [el("div", { style: "color:#2f78c6;font-size:12px;font-weight:600;margin-top:2px" }, [tt("popup.prognoseFuer", { zeit: stundeLabel(zeit, spracheRef.current) })])] : []),
+          zeile(tt("popup.wind"), `${text(Number(p.wind), E)} ${einh}${p.hatR ? ` ${tt("popup.aus")} ${richtungWort(Number(p.richtung), spracheRef.current)}` : ""}`),
+          ...(Number(p.boe) >= 0 ? [zeile(tt("popup.boeen"), `${text(Number(p.boe), E)} ${einh}`)] : []),
+          ...(prog ? [zeile(tt("popup.gemessen"), windText(Number(p.mWind), Number(p.mBoe), Number(p.mRichtung), Number(p.mRichtung) >= 0))] : []),
           ...(Number(p.temp) > -900 ? [zeile(tt("popup.temperatur"), `${Number(p.temp).toFixed(1)} °C`)] : []),
           ...(Number(p.feuchte) >= 0 ? [zeile(tt("popup.feuchte"), `${Math.round(Number(p.feuchte))} %`)] : []),
           ...(Number(p.hoehe) >= 0 ? [zeile(tt("popup.hoehe"), `${Math.round(Number(p.hoehe))} m`)] : []),
+          ...(vl ? [verlaufSvg(vl, vl.zeiten.indexOf(zeit), E), el("div", { style: "color:#5b7491;font-size:11px" }, [tt("popup.verlauf")])] : []),
           ...(p.zeit ? [el("div", { style: "color:#5b7491;font-size:11px;margin-top:4px" }, [tt("popup.messung", { zeit: stundeLabel(String(p.zeit).slice(0, 16), spracheRef.current) })])] : []),
           ...(p.quelle ? [el("div", { style: "color:#5b7491;font-size:11px" }, [tt("popup.quelle", { name: p.quelle === "vedur" ? "Veðurstofa Íslands" : "Vegagerðin" })])] : []),
         ]);
-        new Popup({ maxWidth: "260px" }).setLngLat(e.lngLat).setDOMContent(inhalt).addTo(map);
+        new Popup({ maxWidth: "280px" }).setLngLat(e.lngLat).setDOMContent(inhalt).addTo(map);
       });
       map.on("click", "webcams", (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
         const f = e.features?.[0];
@@ -268,8 +324,22 @@ export default function IslandKarte() {
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
-    (m.getSource("stationen") as GeoJSONSource | undefined)?.setData(stationenGeoJson(stationen, einheit));
-  }, [bereit, stationen, einheit]);
+    const zeit = wind?.zeiten[t] ?? "";
+    const anzeige = zeigePrognose && prognose ? mitPrognose(stationen, prognose, prognoseRef.current?.idx ?? new Map(), zeit) : stationen;
+    (m.getSource("stationen") as GeoJSONSource | undefined)?.setData(stationenGeoJson(anzeige, einheit));
+  }, [bereit, stationen, einheit, zeigePrognose, prognose, wind, t]);
+
+  // Stationsprognose erst beim ersten Einschalten laden (spart Abrufe bei Open-Meteo)
+  useEffect(() => {
+    if (!zeigePrognose || prognose || prognoseLaedt) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPrognoseLaedt(true);
+    fetch("/api/island/stationsprognose")
+      .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<StationsPrognose>; })
+      .then((d) => { prognoseRef.current = { p: d, idx: indexMap(d) }; setPrognose(d); })
+      .catch(() => { setZeigePrognose(false); setFehler((f) => (f.includes("karte.quelleStationsprognose") ? f : [...f, "karte.quelleStationsprognose"])); })
+      .finally(() => setPrognoseLaedt(false));
+  }, [zeigePrognose, prognose, prognoseLaedt]);
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
@@ -461,6 +531,9 @@ export default function IslandKarte() {
           <button type="button" style={knopf(zeigeRegen)} aria-pressed={zeigeRegen} onClick={() => setZeigeRegen((v) => !v)}>{tx("karte.regen")}</button>
         )}
         <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>{tx("karte.stationen")}{stationen.length ? ` (${stationen.length})` : ""}</button>
+        {stationen.length > 0 && wind && (
+          <button type="button" style={knopf(zeigePrognose)} aria-pressed={zeigePrognose} onClick={() => setZeigePrognose((v) => !v)}>{tx("karte.stationsPrognose")}{prognoseLaedt ? " …" : ""}</button>
+        )}
         <button type="button" style={knopf(zeigeKameras)} aria-pressed={zeigeKameras} onClick={() => setZeigeKameras((v) => !v)}>{tx("karte.webcams")}{webcams.length ? ` (${webcams.length})` : ""}</button>
         <button
           type="button"
@@ -502,7 +575,7 @@ export default function IslandKarte() {
               {i === 0 ? `<${text(GRENZEN[0], einheit)}` : i === FARBEN.length - 1 ? `>${text(GRENZEN[i - 1], einheit)}` : `${text(GRENZEN[i - 1], einheit)}–${text(GRENZEN[i], einheit)}`}
             </span>
           ))}
-          <span style={{ marginLeft: "auto" }}>{tx("karte.legende")}</span>
+          <span style={{ marginLeft: "auto" }}>{tx(zeigePrognose && prognose ? "karte.legendePrognose" : "karte.legende")}</span>
         </div>
         )}
         {zeigeLegende && zeigeRegen && regenDaten && (
