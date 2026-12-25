@@ -10,9 +10,7 @@ export default async function MeteoBereich() {
         <div className="vf-inner">
           <div className="vf-kopf">
             <div>
-              <p className="vf-ueber">{t("island.meteo.ueber")}</p>
               <h2 className="vf-h2" id="meteo-t">{t("island.meteo.titel")}</h2>
-              <p className="vf-lead">{t("island.meteo.text")}</p>
             </div>
           </div>
           <IslandKarteLaden />
