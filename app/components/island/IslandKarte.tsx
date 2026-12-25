@@ -256,6 +256,14 @@ export default function IslandKarte() {
   const [zeigeStationen, setZeigeStationen] = useState(true);
   const [zeigeKameras, setZeigeKameras] = useState(true);
   const [zeigeZeit, setZeigeZeit] = useState(true);
+  // Vorhersage abspielen: Stunde um Stunde, am Ende wieder von vorne
+  const [spielt, setSpielt] = useState(false);
+  const letzteStunde = wind ? wind.zeiten.length - 1 : 0;
+  useEffect(() => {
+    if (!spielt || letzteStunde <= start) return;
+    const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde ? start : x + 1)); }, 800);
+    return () => clearInterval(id);
+  }, [spielt, start, letzteStunde]);
   const [zeigeRegen, setZeigeRegen] = useState(false);
   const [zeigeLegende, setZeigeLegende] = useState(true);
   const [echtVollbild, setVollbild] = useState(false); // Browser-Vollbild (Fullscreen API)
@@ -922,6 +930,12 @@ export default function IslandKarte() {
         {schmal && (
           <button type="button" style={knopf(false)} aria-expanded={menueOffen} onClick={() => setMenueOffen((v) => !v)}>{menueOffen ? tx("karte.menueAus") : tx("karte.menueAn")}</button>
         )}
+        {wind && letzteStunde > start && (
+          <button type="button" style={knopf(spielt)} onClick={() => setSpielt((v) => !v)}>{spielt ? tx("karte.pause") : tx("karte.abspielen")}</button>
+        )}
+        {wind && (spielt || t !== start) && (versteckt || !zeigeZeit) && (
+          <button type="button" style={{ ...knopf(false), fontVariantNumeric: "tabular-nums" }} title={tx("karte.zurueckJetzt")} aria-label={`${jetztLabel}, ${tx("karte.zurueckJetzt")}`} onClick={() => { setSpielt(false); setT(start); }}>🕒 {jetztLabel} ✕</button>
+        )}
         {!versteckt && (<>
         <button type="button" style={knopf(standortAn)} aria-pressed={standortAn} onClick={() => { setStandortStatus(""); setStandortAn((v) => !v); }}>{tx("karte.standort")}{standortStatus === "sucht" ? " …" : ""}</button>
         <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
@@ -946,7 +960,7 @@ export default function IslandKarte() {
           aria-pressed={zeigeZeit}
           onClick={() => {
             // Beim Ausblenden zurück auf «jetzt», damit die Karte nicht auf einer alten Stunde stehen bleibt.
-            if (zeigeZeit) setT(start);
+            if (zeigeZeit) { setSpielt(false); setT(start); }
             setZeigeZeit((v) => !v);
           }}
         >
@@ -983,9 +997,9 @@ export default function IslandKarte() {
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }}>
               <strong>{tx("karte.uhr", { zeit: jetztLabel })} <span style={{ fontWeight: 400, color: "#5b7491" }}>{tx("karte.zeitHinweis")}</span></strong>
-              <button type="button" onClick={() => setT(start)} style={{ ...knopf(t === start), padding: "3px 10px", fontSize: 12 }}>{tx("karte.jetzt")}</button>
+              <button type="button" onClick={() => { setSpielt(false); setT(start); }} style={{ ...knopf(t === start), padding: "3px 10px", fontSize: 12 }}>{tx("karte.jetzt")}</button>
             </div>
-            <input type="range" min={start} max={max} step={1} value={t} onChange={(e) => setT(Number(e.target.value))} aria-label={tx("karte.stunde")} style={{ width: "100%", margin: "6px 0 4px" }} />
+            <input type="range" min={start} max={max} step={1} value={t} onChange={(e) => { setSpielt(false); setT(Number(e.target.value)); }} aria-label={tx("karte.stunde")} style={{ width: "100%", margin: "6px 0 4px" }} />
           </>
         ) : !wind ? (
           <div style={{ fontSize: 13, color: "#5b7491" }}>{fehler.length ? tx("karte.keinWind") : tx("karte.windLaedt")}</div>
