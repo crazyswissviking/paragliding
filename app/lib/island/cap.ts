@@ -14,13 +14,23 @@ export type Warnung = {
 };
 
 const entities: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" };
+// Manche Meldungen sind doppelt kodiert («TrÃ¶llaskaga»): dann ist der Text als Latin-1 gelesenes UTF-8 und wird zurückgewandelt
+const repariere = (s: string) => {
+  if (!/[ÃÂ][\u0080-\u00bf]/.test(s)) return s;
+  try {
+    const b = Uint8Array.from(s, (c) => { const n = c.charCodeAt(0); if (n > 255) throw new Error("kein Latin-1"); return n; });
+    return new TextDecoder("utf-8", { fatal: true }).decode(b);
+  } catch {
+    return s;
+  }
+};
 const dekodiere = (s: string) =>
-  s
+  repariere(s
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&(?:amp|lt|gt|quot|apos);/g, (m) => entities[m])
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .trim();
+    .trim());
 
 const bloecke = (xml: string, tag: string) => xml.match(new RegExp(`<(?:\\w+:)?${tag}(?:\\s[^>]*)?>[\\s\\S]*?</(?:\\w+:)?${tag}>`, "g")) ?? [];
 const erstes = (xml: string, tag: string) => {
