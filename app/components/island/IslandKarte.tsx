@@ -136,6 +136,10 @@ function verlaufSvg(v: Verlauf, gewaehlt: number, e: Einheit): SVGSVGElement {
   return svg;
 }
 
+// «Handy»-Ansicht: schmale Bildschirme, oder Touch-Geräte ohne Maus bis 1200 px. Letzteres deckt aufgeklappte Falt-Handys
+// (Surface Duo, Galaxy Z Fold: 880–1100 px breit) ab, die sonst als Desktop gelten würden.
+const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1200px)";
+
 export default function IslandKarte() {
   const { sprache, t: tx } = useT();
   const spracheRef = useRef<Sprache>(sprache);
@@ -170,7 +174,7 @@ export default function IslandKarte() {
   const [schmal, setSchmal] = useState(false);
   const [menueOffen, setMenueOffen] = useState(true);
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 760px)");
+    const mq = window.matchMedia(HANDY);
     const f = () => setSchmal(mq.matches);
     f();
     mq.addEventListener("change", f);
@@ -231,7 +235,7 @@ export default function IslandKarte() {
   // Smartphone: Karte startet im Vollbild (Seitenersatz, echtes Vollbild braucht einen Fingertipp) und ohne Schaltflächen
   useEffect(() => {
     const startSmartphone = () => { setMenueOffen(false); setNotVollbild(true); };
-    if (window.matchMedia("(max-width: 760px)").matches) startSmartphone();
+    if (window.matchMedia(HANDY).matches) startSmartphone();
   }, []);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
