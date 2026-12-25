@@ -2,6 +2,11 @@
 // Quellen: Open-Meteo (https://open-meteo.com), Vegagerðin / Icelandic Road and Coastal Administration (https://gagnaveita.vegagerdin.is),
 // Veðurstofa Íslands / Icelandic Met Office (https://api.vedur.is/weather, offene Daten, Namensnennung)
 
+import { ORTE, type Ort } from "./orte";
+import { capLinks, parseCap, type Warnung } from "./cap";
+import { parseErdbeben, type Erdbeben } from "./erdbeben";
+
+export type { Warnung, Erdbeben };
 export type WindRaster = {
   abgerufen: string; // ISO
   zeiten: string[]; // UTC "YYYY-MM-DDTHH:MM"
@@ -268,4 +273,63 @@ export const ladeStationsprognose = () => zwischen("stationsprognose", 3 * 3600_
   const st = (await ladeStationen()).slice().sort((a, b) => a.id - b.id);
   return parseStationsprognose(st.map((s) => s.id), await Promise.all(prognoseUrls(st).map((u) => json(u))));
 });
+// --- Wettersymbole: Stundenprognose an festen Orten (Open-Meteo) ---
+export type OrtPrognose = {
+  id: string; name: string; lat: number; lng: number;
+  code: (number | null)[]; temp: (number | null)[]; regen: (number | null)[]; schnee: (number | null)[];
+  wolken: (number | null)[]; wind: (number | null)[]; boe: (number | null)[];
+};
+export type OrtePrognose = { abgerufen: string; zeiten: string[]; orte: OrtPrognose[] };
+export function orteUrl(orte: Ort[]): string {
+  const r = (x: number) => Math.round(x * 1000) / 1000;
+  return `https://api.open-meteo.com/v1/forecast?latitude=${orte.map((o) => r(o.lat)).join(",")}&longitude=${orte.map((o) => r(o.lng)).join(",")}&hourly=weather_code,temperature_2m,precipitation,snowfall,cloud_cover,wind_speed_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=2&timezone=GMT`;
+}
+type OmOrt = { hourly?: Record<string, (number | null)[] | string[] | undefined> };
+export function parseOrte(orte: Ort[], roh: unknown, abgerufen = new Date().toISOString()): OrtePrognose {
+  const liste = (Array.isArray(roh) ? roh : [roh]) as OmOrt[];
+  if (liste.length !== orte.length) throw new Error(`Open-Meteo: ${liste.length} statt ${orte.length} Orte`);
+  const zeiten = liste[0]?.hourly?.time as string[] | undefined;
+  if (!Array.isArray(zeiten) || !zeiten.length) throw new Error("Open-Meteo: keine Stundenwerte");
+  const feld = (e: OmOrt, name: string) => zeiten.map((_, t) => {
+    const v = (e.hourly?.[name] as (number | null)[] | undefined)?.[t];
+    return typeof v === "number" ? v : null;
+  });
+  return {
+    abgerufen, zeiten,
+    orte: orte.map((o, i) => ({
+      ...o,
+      code: feld(liste[i], "weather_code"), temp: feld(liste[i], "temperature_2m"), regen: feld(liste[i], "precipitation"),
+      schnee: feld(liste[i], "snowfall"), wolken: feld(liste[i], "cloud_cover"), wind: feld(liste[i], "wind_speed_10m"), boe: feld(liste[i], "wind_gusts_10m"),
+    })),
+  };
+}
+export const ladeOrte = () => zwischen("orte", 3 * 3600_000, async () => parseOrte(ORTE, await json(orteUrl(ORTE))));
+
+// --- Erdbeben (Quakes-API der Veðurstofa Íslands, letzte 48 Stunden) ---
+export const ladeErdbeben = () => zwischen("erdbeben", 5 * 60_000, async () => {
+  const jetzt = Date.now();
+  const f = (t: number) => new Date(t).toISOString().slice(0, 19);
+  const roh = await json(`https://api.vedur.is/quakes/events?start_time=${f(jetzt - 48 * 3600_000)}&end_time=${f(jetzt)}&size_min=3`);
+  return { abgerufen: new Date(jetzt).toISOString(), beben: parseErdbeben(roh, 3) };
+});
+
+// --- Warnungen (CAP-Feed der Veðurstofa Íslands) ---
+const CAP_FEED = "https://api.vedur.is/cap/v1/capbroker/active/feed/met";
+export const ladeWarnungen = () => zwischen("warnungen", 10 * 60_000, async () => {
+  const text = async (u: string) => {
+    const res = await holen(u, "application/atom+xml, application/cap+xml, application/xml, text/xml, */*");
+    if (!res.ok) throw new Error(`HTTP ${res.status} für ${new URL(u).host}`);
+    return res.text();
+  };
+  const feed = await text(CAP_FEED);
+  let warnungen = parseCap(feed);
+  if (!/<(?:\w+:)?alert[\s>]/.test(feed)) {
+    const links = capLinks(feed).map((l) => new URL(l, CAP_FEED).toString()).slice(0, 30);
+    const teile = await Promise.allSettled(links.map(text));
+    if (links.length && teile.every((t) => t.status === "rejected")) throw new Error("CAP-Meldungen nicht abrufbar");
+    warnungen = parseCap(teile.flatMap((t) => (t.status === "fulfilled" ? [t.value] : [])).join("\n"));
+  }
+  return { abgerufen: new Date().toISOString(), warnungen };
+});
+
 export const ladeWebcams = () => zwischen("webcams", 6 * 3600_000, async () => parseWebcams(await json("https://gagnaveita.vegagerdin.is/api/vefmyndavelar2014_1")));
