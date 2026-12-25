@@ -177,6 +177,40 @@ export default function IslandKarte() {
     return () => mq.removeEventListener("change", f);
   }, []);
   const versteckt = schmal && !menueOffen;
+
+  // Eigener Standort (GPS des Geräts). Die Position bleibt im Browser, sie wird nirgends hin gesendet.
+  const [standortAn, setStandortAn] = useState(false);
+  const [standortStatus, setStandortStatus] = useState<"" | "sucht" | "ok" | "verweigert" | "ausserhalb" | "fehler">("");
+  const standortMarker = useRef<Marker | null>(null);
+  useEffect(() => {
+    if (!standortAn) return;
+    const m = karte.current;
+    if (!m || !bereit || !("geolocation" in navigator)) { setStandortStatus("fehler"); setStandortAn(false); return; }
+    setStandortStatus("sucht");
+    let erster = true;
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        const lng = pos.coords.longitude, lat = pos.coords.latitude;
+        const im = lng >= -32 && lng <= -5 && lat >= 61.5 && lat <= 68.5;
+        if (!im) { setStandortStatus("ausserhalb"); setStandortAn(false); return; }
+        if (!standortMarker.current) {
+          const el = document.createElement("div");
+          el.setAttribute("aria-label", "Standort");
+          el.style.cssText = "width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px rgba(26,115,232,.35),0 1px 6px rgba(0,0,0,.45);pointer-events:none";
+          standortMarker.current = new Marker({ element: el }).setLngLat([lng, lat]).addTo(m);
+        } else standortMarker.current.setLngLat([lng, lat]);
+        setStandortStatus("ok");
+        if (erster) { erster = false; m.flyTo({ center: [lng, lat], zoom: Math.max(m.getZoom(), 9), duration: 900 }); }
+      },
+      (err) => { setStandortStatus(err.code === 1 ? "verweigert" : "fehler"); setStandortAn(false); },
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
+    );
+    return () => {
+      navigator.geolocation.clearWatch(id);
+      standortMarker.current?.remove();
+      standortMarker.current = null;
+    };
+  }, [standortAn, bereit]);
   const markerRef = useRef(new globalThis.Map<string, Marker>());
   const orteRef = useRef<OrtePrognose | null>(null);
   const [stationen, setStationen] = useState<Station[]>([]);
@@ -739,6 +773,7 @@ export default function IslandKarte() {
           <button type="button" style={knopf(false)} aria-expanded={menueOffen} onClick={() => setMenueOffen((v) => !v)}>{menueOffen ? tx("karte.menueAus") : tx("karte.menueAn")}</button>
         )}
         {!versteckt && (<>
+        <button type="button" style={knopf(standortAn)} aria-pressed={standortAn} onClick={() => { setStandortStatus(""); setStandortAn((v) => !v); }}>{tx("karte.standort")}{standortStatus === "sucht" ? " …" : ""}</button>
         <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
         {regenDaten && (
           <button type="button" style={knopf(zeigeRegen)} aria-pressed={zeigeRegen} onClick={() => setZeigeRegen((v) => !v)}>{tx("karte.regen")}</button>
@@ -779,6 +814,11 @@ export default function IslandKarte() {
           </button>
         ))}
       </div>
+      )}
+      {(standortStatus === "verweigert" || standortStatus === "ausserhalb" || standortStatus === "fehler") && (
+        <div role="status" style={{ alignSelf: "flex-start", maxWidth: "100%", background: "#fff3e0", color: "#7a4300", border: "1px solid #f0c27a", borderRadius: 12, padding: "5px 10px", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 4px rgba(0,0,0,.2)" }}>
+          📍 {tx(standortStatus === "verweigert" ? "karte.standortVerweigert" : standortStatus === "ausserhalb" ? "karte.standortAusserhalb" : "karte.standortFehler")}
+        </div>
       )}
       {(!versteckt || (warnDaten?.warnungen.length ?? 0) > 0) && (
       <WarnBanner status={warnStatus} daten={warnDaten} offen={warnOffen} setOffen={setWarnOffen} sprache={sprache} tx={tx} />
