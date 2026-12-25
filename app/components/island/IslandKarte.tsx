@@ -228,6 +228,11 @@ export default function IslandKarte() {
   const [echtVollbild, setVollbild] = useState(false); // Browser-Vollbild (Fullscreen API)
   const [notVollbild, setNotVollbild] = useState(false); // Ersatz, wenn der Browser (z. B. iPhone) kein Element-Vollbild kann
   const vollbild = echtVollbild || notVollbild;
+  // Smartphone: Karte startet im Vollbild (Seitenersatz, echtes Vollbild braucht einen Fingertipp) und ohne Schaltflächen
+  useEffect(() => {
+    const startSmartphone = () => { setMenueOffen(false); setNotVollbild(true); };
+    if (window.matchMedia("(max-width: 760px)").matches) startSmartphone();
+  }, []);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
   // Daten laden
