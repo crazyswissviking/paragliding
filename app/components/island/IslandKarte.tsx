@@ -3,17 +3,20 @@
 // Kartenbibliothek: MapLibre GL JS; Basiskarte: OpenFreeMap (OpenStreetMap-Daten).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AttributionControl, GeoJSONSource, Map as MapLibreMap, Marker, NavigationControl, Popup } from "maplibre-gl";
-import type { MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
+import type { CanvasSource, MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Station, WindRaster, RegenRaster, Webcam, StationsPrognose, OrtePrognose, Warnung, Erdbeben } from "../../lib/island/daten";
 import { wetterSymbol, type StundenWetter } from "../../lib/island/wettersymbol";
-import { ortElement, startplatzBild, symbolElement, vulkanBild } from "./symbole";
+import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } from "./symbole";
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import WarnBanner from "./WarnBanner";
 import { GANZ_ISLAND, REGIONEN, regionBei, regionZoom, regionenFlaechen, regionenNamen } from "../../lib/island/regionen";
 import { aufSchritt, indexBei, istNacht, mondPhase, SCHRITTE_PRO_STUNDE, wertBei, zeitBei } from "../../lib/island/zeit";
 import { indexMap, mitPrognose, verlauf, type StationAnzeige, type Verlauf } from "../../lib/island/prognose";
 import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
+import { druckZentren, type DruckRaster } from "../../lib/island/druck";
+import { flaecheZeichnen } from "./flaeche";
+import { windBild, windBildEcken } from "./windflaeche";
 import { useT } from "../../lib/i18n/client";
 import { FORMAT_LOCALE, type Sprache } from "../../lib/i18n/sprachen";
 import { RICHTUNGEN } from "../../lib/i18n/texte";
@@ -176,6 +179,9 @@ export default function IslandKarte() {
   const windRef = useRef<WindRaster | null>(null);
   const tRef = useRef(0);
   const zeigeWindRef = useRef(true);
+  const dunkelRef = useRef(true); // dunkle Partikel auf der Windfläche
+  const flaecheCanvas = useRef<HTMLCanvasElement | null>(null); // Bild der Windfläche, wird als Kartenebene gezeigt
+  const druckBox = useRef<HTMLDivElement>(null);
   const einheitRef = useRef<Einheit>("kmh");
   const camsRef = useRef<Webcam[]>([]);
   const regionRef = useRef<(id: string, zoom: number) => void>(() => {});
@@ -192,7 +198,6 @@ export default function IslandKarte() {
   const [warnStatus, setWarnStatus] = useState<"laedt" | "ok" | "fehler">("laedt");
   const [warnOffen, setWarnOffen] = useState(false);
   const [zeigeSymbole, setZeigeSymbole] = useState(true);
-  const [zeigeBeben, setZeigeBeben] = useState(true);
   const [zeigeStart, setZeigeStart] = useState(false); // Startplätze erst auf Wunsch
   const [startplaetze, setStartplaetze] = useState<Startplatz[]>([]);
   const startRef = useRef<Startplatz[]>([]);
@@ -270,8 +275,8 @@ export default function IslandKarte() {
   const [t, setT] = useState(0);
   const [einheit, setEinheit] = useState<Einheit>("kmh");
   const [zeigeWind, setZeigeWind] = useState(true);
+  const [zeigeRegen, setZeigeRegen] = useState(false);
   const [zeigeStationen, setZeigeStationen] = useState(true);
-  const [zeigeKameras, setZeigeKameras] = useState(true);
   const [zeigeZeit, setZeigeZeit] = useState(true);
   // Vorhersage abspielen (erst auf Knopfdruck, die Daten sind dann schon geladen): in 5-Minuten-Schritten, am Ende wieder von vorne
   const [spielt, setSpielt] = useState(false);
@@ -281,8 +286,7 @@ export default function IslandKarte() {
     const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde - 1e-6 ? start : Math.min(letzteStunde, aufSchritt(x + 1 / SCHRITTE_PRO_STUNDE)))); }, MS_PRO_STUNDE / SCHRITTE_PRO_STUNDE);
     return () => clearInterval(id);
   }, [spielt, start, letzteStunde]);
-  const [zeigeRegen, setZeigeRegen] = useState(false);
-  const [zeigeLegende, setZeigeLegende] = useState(true);
+  const [zeigeLegende, setZeigeLegende] = useState(false);
   const [echtVollbild, setVollbild] = useState(false); // Browser-Vollbild (Fullscreen API)
   const [notVollbild, setNotVollbild] = useState(false); // Ersatz, wenn der Browser (z. B. iPhone) kein Element-Vollbild kann
   const vollbild = echtVollbild || notVollbild;
@@ -335,14 +339,15 @@ export default function IslandKarte() {
     windRef.current = wind;
     tRef.current = t;
     zeigeWindRef.current = zeigeWind;
-  }, [wind, t, zeigeWind]);
+    dunkelRef.current = zeigeWind && !zeigeRegen;
+  }, [wind, t, zeigeWind, zeigeRegen]);
 
   // Karte anlegen
   useEffect(() => {
     if (!box.current) return;
     let map: MapLibreMap;
     try {
-      map = new MapLibreMap({ container: box.current, style: STIL, center: [-19.0, 64.95], zoom: 5.4, minZoom: 4.5, maxZoom: 12, maxBounds: [[-32, 61.5], [-5, 68.5]], attributionControl: false, fadeDuration: 0, cooperativeGestures: window.matchMedia("(pointer: coarse)").matches });
+      map = new MapLibreMap({ container: box.current, style: STIL, center: [-19.0, 64.95], zoom: 5.4, minZoom: 3.5, maxZoom: 12, maxBounds: [[-50, 54], [10, 74]], attributionControl: false, fadeDuration: 0, cooperativeGestures: window.matchMedia("(pointer: coarse)").matches });
     } catch (e) {
       const m = e instanceof Error ? e.message : "";
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -619,8 +624,7 @@ export default function IslandKarte() {
       properties: { m: b.m, mText: b.m.toFixed(1), alterH: Math.max(0, (jetzt - Date.parse(b.zeit)) / 3600_000), zeit: b.zeit, ort: b.ort, tiefe: b.tiefe ?? -1, geprueft: b.geprueft },
     }));
     (m.getSource("erdbeben") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
-    m.setLayoutProperty("erdbeben", "visibility", zeigeBeben ? "visible" : "none");
-  }, [bereit, bebenDaten, zeigeBeben]);
+  }, [bereit, bebenDaten]);
   // Zu nah beieinander liegende Symbole: das wichtigere (weiter oben in der Liste) bleibt, die anderen erscheinen beim Hineinzoomen
   const entzerren = useCallback(() => {
     const m = karte.current;
@@ -783,64 +787,81 @@ export default function IslandKarte() {
     if (!m || !bereit) return;
     m.setLayoutProperty("stationen", "visibility", zeigeStationen ? "visible" : "none");
     m.setLayoutProperty("stationen-text", "visibility", zeigeStationen ? "visible" : "none");
-    m.setLayoutProperty("webcams", "visibility", zeigeKameras ? "visible" : "none");
-  }, [bereit, zeigeStationen, zeigeKameras]);
+  }, [bereit, zeigeStationen]);
 
-  // Niederschlag: Farbfläche aus dem Modellraster (gleiche Stunde wie die Windprognose)
+  // Niederschlag: Farbfläche aus dem Modellraster (gleiche Zeit wie der Wind)
   useEffect(() => {
-    const cv = regenCanvas.current;
-    const m = karte.current;
+    const cv = regenCanvas.current, m = karte.current;
     if (!cv || !m || !bereit) return;
-    const ctx = cv.getContext("2d");
-    if (!ctx) return;
-    if (!zeigeRegen || !regenDaten || !wind) {
-      ctx.clearRect(0, 0, cv.width, cv.height);
-      return;
-    }
-    const ZELLE = 8;
-    const ti = indexBei(regenDaten.zeiten, zeitBei(wind.zeiten, t)); // gleiche Zeit wie der Wind
+    const ti = zeigeRegen && regenDaten && wind ? indexBei(regenDaten.zeiten, zeitBei(wind.zeiten, t)) : -1;
+    if (!regenDaten || ti < 0) return flaecheZeichnen(cv, m, null);
     const t0 = Math.floor(ti + 1e-6), at = ti - t0;
-    const klein = document.createElement("canvas");
-    const kctx = klein.getContext("2d");
-    if (!kctx) return;
-    let raf = 0;
-    const zeichne = () => {
-      const w = cv.clientWidth, h = cv.clientHeight;
-      if (!w || !h) return;
-      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-      const sp = Math.ceil(w / ZELLE), ze = Math.ceil(h / ZELLE);
-      klein.width = sp; klein.height = ze;
-      const bild = kctx.createImageData(sp, ze);
-      for (let y = 0; y < ze; y++) {
-        for (let x = 0; x < sp; x++) {
-          const ll = m.unproject([x * ZELLE + ZELLE / 2, y * ZELLE + ZELLE / 2]);
-          let mm = ti < 0 ? null : regenBei(regenDaten, t0, ll.lat, ll.lng);
-          if (mm != null && at > 1e-6) mm += ((regenBei(regenDaten, t0 + 1, ll.lat, ll.lng) ?? mm) - mm) * at;
-          const c = mm == null ? null : regenFarbe(mm);
-          if (!c) continue;
-          const i = (y * sp + x) * 4;
-          bild.data[i] = c[0]; bild.data[i + 1] = c[1]; bild.data[i + 2] = c[2]; bild.data[i + 3] = Math.round(c[3] * 255);
-        }
-      }
-      kctx.putImageData(bild, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(klein, 0, 0, sp, ze, 0, 0, sp * ZELLE, ze * ZELLE);
-    };
-    const plane = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(zeichne); };
-    plane();
-    m.on("move", plane);
-    m.on("resize", plane);
-    const ro = new ResizeObserver(plane);
-    ro.observe(cv);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      m.off("move", plane);
-      m.off("resize", plane);
-    };
+    return flaecheZeichnen(cv, m, (lat, lng) => {
+      let mm = regenBei(regenDaten, t0, lat, lng);
+      if (mm != null && at > 1e-6) mm += ((regenBei(regenDaten, t0 + 1, lat, lng) ?? mm) - mm) * at;
+      return mm == null ? null : regenFarbe(mm);
+    });
   }, [bereit, wind, regenDaten, t, zeigeRegen]);
+
+  // Windstärke als Farbfläche (Kartenebene unter allen Symbolen); bei eingeschaltetem Regen aus, damit dieser lesbar bleibt
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit || !wind) return;
+    const sichtbar = zeigeWind && !zeigeRegen;
+    if (!m.getLayer("windflaeche")) {
+      flaecheCanvas.current = document.createElement("canvas");
+      windBild(flaecheCanvas.current, wind, (lat, lng) => windBei(wind, t, lat, lng));
+      m.addSource("windflaeche", { type: "canvas", canvas: flaecheCanvas.current, coordinates: windBildEcken(wind), animate: false });
+      m.addLayer({ id: "windflaeche", type: "raster", source: "windflaeche", paint: { "raster-fade-duration": 0 } }, "warnungen-flaeche");
+    } else if (flaecheCanvas.current) windBild(flaecheCanvas.current, wind, (lat, lng) => windBei(wind, t, lat, lng));
+    const quelle = m.getSource("windflaeche") as CanvasSource | undefined;
+    quelle?.play(); // neues Bild hochladen
+    quelle?.pause();
+    m.setLayoutProperty("windflaeche", "visibility", sichtbar ? "visible" : "none");
+  }, [bereit, wind, t, zeigeWind, zeigeRegen]);
+
+  // Hoch- und Tiefdruck: grosse Buchstaben; liegt ein Zentrum ausserhalb, steht es mit Pfeil am Rand
+  const [druck, setDruck] = useState<DruckRaster | null>(null);
+  useEffect(() => {
+    let weg = false;
+    fetch("/api/island/druck")
+      .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<DruckRaster>; })
+      .then((d) => { if (!weg) setDruck(d); })
+      .catch(() => {}); // Zusatzinfo: ohne Luftdruck bleibt die Karte wie gehabt
+    return () => { weg = true; };
+  }, []);
+  useEffect(() => {
+    const m = karte.current, box = druckBox.current;
+    if (!m || !box || !bereit || !druck || !wind) return;
+    const i = indexBei(druck.zeiten, zeitBei(wind.zeiten, t));
+    const zentren = i < 0 ? [] : druckZentren(druck, i);
+    const zeichnen = () => {
+      const { clientWidth: B, clientHeight: H } = m.getContainer();
+      // Innerer Bereich für die Randhinweise: frei von Schaltflächen und Zeitleiste
+      const l = 40, r = B - 40, o = Math.min(190, H * 0.3), u = H - Math.min(150, H * 0.22);
+      const mx = (l + r) / 2, my = (o + u) / 2;
+      const belegt: { x: number; y: number }[] = [];
+      const teile = zentren.flatMap((z) => {
+        const p = m.project([z.lng, z.lat]);
+        let { x, y } = p, pfeil: number | null = null;
+        if (x < 0 || y < 0 || x > B || y > H) {
+          const dx = x - mx, dy = y - my;
+          const f = Math.min((r - mx) / Math.abs(dx || 1e-9), (u - my) / Math.abs(dy || 1e-9));
+          x = mx + dx * f; y = my + dy * f; pfeil = Math.atan2(dy, dx);
+          if (belegt.some((q) => Math.abs(q.x - x) < 70 && Math.abs(q.y - y) < 55)) return [];
+        }
+        belegt.push({ x, y });
+        const el = druckElement(uebersetze(sprache, z.art === "hoch" ? "karte.druckHoch" : "karte.druckTief"), z.art === "hoch" ? "#1556b0" : "#c5221f", z.hpa, pfeil);
+        el.style.left = `${x}px`; el.style.top = `${y}px`;
+        return [el];
+      });
+      box.replaceChildren(...teile);
+    };
+    zeichnen();
+    m.on("move", zeichnen);
+    m.on("resize", zeichnen);
+    return () => { m.off("move", zeichnen); m.off("resize", zeichnen); box.replaceChildren(); };
+  }, [bereit, druck, wind, t, sprache]);
 
   // Windpartikel
   useEffect(() => {
@@ -879,6 +900,7 @@ export default function IslandKarte() {
       ctx.clearRect(0, 0, w, h);
       ctx.lineCap = "round";
       ctx.lineWidth = 1.5;
+      const dunkel = dunkelRef.current, lang = dunkel ? 9 : 6;
       const eimer: [number, number, number, number][][] = FARBEN.map(() => []);
       for (let i = 0; i < ps.length; i++) {
         const p = ps[i];
@@ -887,14 +909,14 @@ export default function IslandKarte() {
         if (!wv || p.alter > p.leben) { ps[i] = neu(); continue; }
         const dx = wv.u * K, dy = -wv.v * K;
         const sp = Math.hypot(wv.u, wv.v);
-        eimer[klasse(sp)].push([p.x - dx * 6, p.y - dy * 6, p.x, p.y]);
+        eimer[klasse(sp)].push([p.x - dx * lang, p.y - dy * lang, p.x, p.y]);
         if (!reduziert) { p.x += dx; p.y += dy; p.alter++; } else p.alter += 4;
         if (p.x < -10 || p.y < -10 || p.x > w + 10 || p.y > h + 10) ps[i] = neu();
       }
-      ctx.globalAlpha = 0.85;
+      ctx.globalAlpha = dunkel ? 0.45 : 0.85;
       eimer.forEach((seg, k) => {
         if (!seg.length) return;
-        ctx.strokeStyle = FARBEN[k];
+        ctx.strokeStyle = dunkel ? "#0b1b2e" : FARBEN[k];
         ctx.beginPath();
         for (const s of seg) { ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); }
         ctx.stroke();
@@ -992,6 +1014,7 @@ export default function IslandKarte() {
       <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
       <canvas ref={regenCanvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
       <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
+      <div ref={druckBox} aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }} />
 
       <div style={{ position: "absolute", top: "calc(10px + var(--s-t))", left: "calc(10px + var(--s-l))", display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px - var(--s-l) - var(--s-r))" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -1001,6 +1024,7 @@ export default function IslandKarte() {
         {wind && letzteStunde > start && (
           <button type="button" style={knopf(spielt)} onClick={() => setSpielt((v) => !v)}>{spielt ? tx("karte.pause") : tx("karte.abspielen")}</button>
         )}
+        <button type="button" style={knopf(false)} onClick={() => { selbstBewegt.current = true; regionWaehlen("ganz"); }}>{tx("region.ganz")}</button>
         {wind && (spielt || t !== start) && (versteckt || !zeigeZeit) && (
           <button type="button" style={{ ...knopf(false), fontVariantNumeric: "tabular-nums" }} title={tx("karte.zurueckJetzt")} aria-label={`${jetztLabel}, ${tx("karte.zurueckJetzt")}`} onClick={() => { setSpielt(false); setT(start); }}>🕒 {jetztLabel} ✕</button>
         )}
@@ -1011,11 +1035,7 @@ export default function IslandKarte() {
           <button type="button" style={knopf(zeigeRegen)} aria-pressed={zeigeRegen} onClick={() => setZeigeRegen((v) => !v)}>{tx("karte.regen")}</button>
         )}
         <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>{tx("karte.stationen")}{stationen.length ? ` (${stationen.length})` : ""}</button>
-        <button type="button" style={knopf(zeigeKameras)} aria-pressed={zeigeKameras} onClick={() => setZeigeKameras((v) => !v)}>{tx("karte.webcams")}{webcams.length ? ` (${webcams.length})` : ""}</button>
         {startplaetze.length > 0 && <button type="button" style={knopf(zeigeStart)} aria-pressed={zeigeStart} onClick={() => setZeigeStart((v) => !v)}>{tx("karte.startplaetze")} ({startplaetze.length})</button>}
-        {bebenDaten && (
-          <button type="button" style={knopf(zeigeBeben)} aria-pressed={zeigeBeben} onClick={() => setZeigeBeben((v) => !v)}>{tx("karte.erdbeben")} ({bebenDaten.length})</button>
-        )}
         {orteDaten && (
           <button type="button" style={knopf(zeigeSymbole)} aria-pressed={zeigeSymbole} onClick={() => setZeigeSymbole((v) => !v)}>{tx("karte.symbole")}</button>
         )}
