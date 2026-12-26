@@ -460,7 +460,7 @@ export default function IslandKarte() {
         const zeit = zeitBei(windRef.current?.zeiten ?? [], tRef.current);
         const windText = (w: number, b: number, r: number, hat: boolean) => `${text(w, E)} ${einh}${hat ? ` ${tt("popup.aus")} ${richtungWort(r, spracheRef.current)}` : ""}${b >= 0 ? `, ${tt("popup.boeen")} ${text(b, E)} ${einh}` : ""}`;
         const pr = prognoseRef.current;
-        const vl = prog && pr ? verlauf(pr.p, pr.idx, Number(p.id)) : null;
+        const vl = pr ? verlauf(pr.p, pr.idx, Number(p.id)) : null;
         const inhalt = el("div", { style: "font:13px/1.5 system-ui,sans-serif;color:#0b1b2e;min-width:170px" }, [
           el("strong", { style: "font-size:14px" }, [String(p.name)]),
           ...(prog ? [el("div", { style: "color:#2f78c6;font-size:12px;font-weight:600;margin-top:2px" }, [tt("popup.prognoseFuer", { zeit: stundeLabel(zeit, spracheRef.current) })])] : []),
@@ -726,9 +726,9 @@ export default function IslandKarte() {
     const m = karte.current;
     if (!m || !bereit) return;
     const zeit = wind ? zeitBei(wind.zeiten, t) : "";
-    const anzeige = prognose ? mitPrognose(stationen, prognose, prognoseRef.current?.idx ?? new Map(), zeit) : stationen;
+    const anzeige = prognose && t !== start ? mitPrognose(stationen, prognose, prognoseRef.current?.idx ?? new Map(), zeit) : stationen;
     (m.getSource("stationen") as GeoJSONSource | undefined)?.setData(stationenGeoJson(anzeige, einheit));
-  }, [bereit, stationen, einheit, prognose, wind, t]);
+  }, [bereit, stationen, einheit, prognose, wind, t, start]);
 
   // Startplätze: Wind der nächsten Messstation (≤ 10 km, nicht älter als 3 h), sonst und für spätere Stunden das Modellraster
   useEffect(() => {
@@ -762,7 +762,7 @@ export default function IslandKarte() {
     for (const id of ["startplaetze", "startplaetze-text"]) m.setLayoutProperty(id, "visibility", zeigeStart ? "visible" : "none");
   }, [bereit, startplaetze, stationen, wind, t, start, zeigeStart]);
 
-  // Stationsprognose: immer eingeschaltet (vom Server 3 Stunden zwischengespeichert)
+  // Stationsprognose: immer eingeschaltet, bei «Jetzt» gelten die Messwerte (vom Server 3 Stunden zwischengespeichert)
   useEffect(() => {
     let weg = false;
     fetch("/api/island/stationsprognose")
@@ -1067,7 +1067,7 @@ export default function IslandKarte() {
               {i === 0 ? `<${text(GRENZEN[0], einheit)}` : i === FARBEN.length - 1 ? `>${text(GRENZEN[i - 1], einheit)}` : `${text(GRENZEN[i - 1], einheit)}–${text(GRENZEN[i], einheit)}`}
             </span>
           ))}
-          <span style={{ marginLeft: "auto" }}>{tx(prognose ? "karte.legendePrognose" : "karte.legende")}</span>
+          <span style={{ marginLeft: "auto" }}>{tx(prognose && t !== start ? "karte.legendePrognose" : "karte.legende")}</span>
         </div>
         )}
         {zeigeLegende && zeigeRegen && regenDaten && (
