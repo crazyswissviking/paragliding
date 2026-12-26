@@ -119,3 +119,25 @@ export function startplatzBild(richtungen: number[], farbe: string): ImageData {
   x.beginPath(); x.arc(0, 0, 21, 0, Math.PI * 2); x.lineWidth = 4.5; x.strokeStyle = farbe; x.stroke();
   return x.getImageData(0, 0, 52, 52);
 }
+
+/** Grosser Buchstabe für ein Druckzentrum; `pfeil` zeigt die Richtung, wenn es ausserhalb des Ausschnitts liegt */
+export function druckElement(buchstabe: string, farbe: string, hpa: number, pfeil: number | null): HTMLElement {
+  const e = document.createElement("div");
+  const gross = pfeil == null;
+  e.style.cssText = "position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;line-height:1;font-family:system-ui,sans-serif;white-space:nowrap";
+  e.dataset.druck = buchstabe;
+  const b = document.createElement("div");
+  b.textContent = buchstabe;
+  b.style.cssText = `font-size:${gross ? 56 : 40}px;font-weight:900;color:${farbe};text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 8px #fff`;
+  const t = document.createElement("div");
+  t.textContent = `${hpa} hPa`;
+  t.style.cssText = `font-size:10px;font-weight:700;color:${farbe};background:rgba(255,255,255,.9);border-radius:8px;padding:2px 6px`;
+  if (pfeil != null) {
+    const p = document.createElement("span");
+    p.textContent = "➤";
+    p.style.cssText = `display:inline-block;margin-right:3px;transform:rotate(${pfeil}rad)`;
+    t.prepend(p);
+  }
+  e.append(b, t);
+  return e;
+}

@@ -2,6 +2,7 @@
 // Quellen: Open-Meteo (https://open-meteo.com), Vegagerðin / Icelandic Road and Coastal Administration (https://gagnaveita.vegagerdin.is),
 // Veðurstofa Íslands / Icelandic Met Office (https://api.vedur.is/weather, offene Daten, Namensnennung)
 
+import { druckUrl, parseDruck } from "./druck";
 import { ORTE, type Ort } from "./orte";
 import { capLinks, parseCap, type Warnung } from "./cap";
 import { parseErdbeben, type Erdbeben } from "./erdbeben";
@@ -304,6 +305,9 @@ export function parseOrte(orte: Ort[], roh: unknown, abgerufen = new Date().toIS
   };
 }
 export const ladeOrte = () => zwischen("orte", 3 * 3600_000, async () => parseOrte(ORTE, await json(orteUrl(ORTE))));
+
+// --- Luftdruck für die Hoch- und Tiefdruckzentren (Open-Meteo, 3 Stunden zwischengespeichert) ---
+export const ladeDruck = () => zwischen("druck", 3 * 3600_000, async () => parseDruck(await json(druckUrl())));
 
 // --- Erdbeben (Quakes-API der Veðurstofa Íslands, letzte 7 Tage, ab M 3) ---
 export const ladeErdbeben = () => zwischen("erdbeben", 5 * 60_000, async () => {
