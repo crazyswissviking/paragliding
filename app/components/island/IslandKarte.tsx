@@ -1,16 +1,17 @@
 "use client";
 // Flugwind-Karte Island: animierte Windpartikel (Open-Meteo Raster, 48 h), Wetterstationen (Vegagerðin, Veðurstofa Íslands) mit Windpfeilen und Webcams (Vegagerðin).
 // Kartenbibliothek: MapLibre GL JS; Basiskarte: OpenFreeMap (OpenStreetMap-Daten).
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AttributionControl, GeoJSONSource, Map as MapLibreMap, Marker, NavigationControl, Popup } from "maplibre-gl";
 import type { MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Station, WindRaster, RegenRaster, Webcam, StationsPrognose, OrtePrognose, Warnung, Erdbeben } from "../../lib/island/daten";
 import { wetterSymbol, type StundenWetter } from "../../lib/island/wettersymbol";
-import { ortElement, startplatzBild, vulkanBild } from "./symbole";
+import { ortElement, startplatzBild, symbolElement, vulkanBild } from "./symbole";
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import WarnBanner from "./WarnBanner";
-import { GANZ_ISLAND, REGIONEN, regionZoom, regionenFlaechen, regionenNamen } from "../../lib/island/regionen";
+import { GANZ_ISLAND, REGIONEN, regionBei, regionZoom, regionenFlaechen, regionenNamen } from "../../lib/island/regionen";
+import { aufSchritt, indexBei, istNacht, mondPhase, SCHRITTE_PRO_STUNDE, wertBei, zeitBei } from "../../lib/island/zeit";
 import { indexMap, mitPrognose, verlauf, type StationAnzeige, type Verlauf } from "../../lib/island/prognose";
 import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
 import { useT } from "../../lib/i18n/client";
@@ -40,7 +41,10 @@ export function windBei(w: WindRaster, t: number, lat: number, lng: number): { u
     const i = y0 * w.nx + x0;
     return (a[i] * (1 - ax) + a[i + 1] * ax) * (1 - ay) + (a[i + w.nx] * (1 - ax) + a[i + w.nx + 1] * ax) * ay;
   };
-  return { u: f(w.u[t]), v: f(w.v[t]) };
+  // Zwischen zwei Stunden (10-Minuten-Schritte) wird linear gemischt
+  const t0 = Math.floor(t + 1e-6), t1 = Math.min(t0 + 1, w.u.length - 1), at = Math.max(0, t - t0);
+  const misch = (r: number[][]) => (at < 1e-6 || t0 === t1 ? f(r[t0]) : f(r[t0]) * (1 - at) + f(r[t1]) * at);
+  return { u: misch(w.u), v: misch(w.v) };
 }
 
 function pfeilBild(hex: string): ImageData {
@@ -78,6 +82,9 @@ function stationenGeoJson(st: StationAnzeige[], e: Einheit) {
     })),
   };
 }
+
+const WETTER_STUNDE = (o: OrtePrognose["orte"][number], j: number): StundenWetter => ({ code: o.code[Math.round(j)], temp: wertBei(o.temp, j), regen: wertBei(o.regen, j), schnee: wertBei(o.schnee, j), wolken: wertBei(o.wolken, j), wind: wertBei(o.wind, j), boe: wertBei(o.boe, j) });
+const alsMs = (zeit: string) => Date.parse(`${zeit.slice(0, 16)}Z`);
 
 const START_FARBEN = ["#1a9641", "#e07b00", "#6b7c90", "#6b7c90"]; // passt, zu stark, Richtung falsch, kein Wert
 const startBildId = (richtungen: number[], status: number) => `sp-${START_FARBEN[status]}-${richtungen.join("_")}`;
@@ -170,16 +177,14 @@ export default function IslandKarte() {
   const zeigeWindRef = useRef(true);
   const einheitRef = useRef<Einheit>("kmh");
   const camsRef = useRef<Webcam[]>([]);
-  const regionRef = useRef<(id: string) => void>(() => {});
+  const regionRef = useRef<(id: string, zoom: number) => void>(() => {});
   const prognoseRef = useRef<{ p: StationsPrognose; idx: Map<number, number> } | null>(null);
 
   const [bereit, setBereit] = useState(false);
   const [wind, setWind] = useState<WindRaster | null>(null);
   const [regenDaten, setRegenDaten] = useState<RegenRaster | null>(null);
   const [prognose, setPrognose] = useState<StationsPrognose | null>(null);
-  const [zeigePrognose, setZeigePrognose] = useState(false);
-  const [prognoseLaedt, setPrognoseLaedt] = useState(false);
-  const [region, setRegion] = useState("ganz"); // "" = frei bewegt
+    const [region, setRegion] = useState("ganz"); // "" = frei bewegt
   const [orteDaten, setOrteDaten] = useState<OrtePrognose | null>(null);
   const [bebenDaten, setBebenDaten] = useState<Erdbeben[] | null>(null);
   const [warnDaten, setWarnDaten] = useState<{ abgerufen: string; warnungen: Warnung[] } | null>(null);
@@ -212,20 +217,25 @@ export default function IslandKarte() {
   const versteckt = schmal && !menueOffen;
 
   // Eigener Standort (GPS des Geräts). Die Position bleibt im Browser, sie wird nirgends hin gesendet.
-  const [standortAn, setStandortAn] = useState(false);
+  const [standortAn, setStandortAn] = useState(true); // beim Laden automatisch einschalten
+  const selbstBewegt = useRef(false);
+  const standortVonHand = useRef(false); // Fehlermeldungen nur, wenn jemand den Knopf gedrückt hat
   const [standortStatus, setStandortStatus] = useState<"" | "sucht" | "ok" | "verweigert" | "ausserhalb" | "fehler">("");
   const standortMarker = useRef<Marker | null>(null);
   useEffect(() => {
     if (!standortAn) return;
     const m = karte.current;
-    if (!m || !bereit || !("geolocation" in navigator)) { setStandortStatus("fehler"); setStandortAn(false); return; }
+    if (!m || !bereit) return;
+    const melden = (s: "verweigert" | "ausserhalb" | "fehler") => { setStandortStatus(standortVonHand.current ? s : ""); setStandortAn(false); };
+    if (!("geolocation" in navigator)) { melden("fehler"); return; }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setStandortStatus("sucht");
     let erster = true;
     const id = navigator.geolocation.watchPosition(
       (pos) => {
         const lng = pos.coords.longitude, lat = pos.coords.latitude;
         const im = lng >= -32 && lng <= -5 && lat >= 61.5 && lat <= 68.5;
-        if (!im) { setStandortStatus("ausserhalb"); setStandortAn(false); return; }
+        if (!im) { melden("ausserhalb"); return; }
         if (!standortMarker.current) {
           const el = document.createElement("div");
           el.setAttribute("aria-label", "Standort");
@@ -233,9 +243,15 @@ export default function IslandKarte() {
           standortMarker.current = new Marker({ element: el }).setLngLat([lng, lat]).addTo(m);
         } else standortMarker.current.setLngLat([lng, lat]);
         setStandortStatus("ok");
-        if (erster) { erster = false; m.flyTo({ center: [lng, lat], zoom: Math.max(m.getZoom(), 9), duration: 900 }); }
+        // Beim automatischen Start nicht ganz so nah, damit die Regionen anklickbar bleiben
+        // Beim Start ohne Animation (ein Flug würde beim Anpassen der Ränder abgebrochen) – und nur, wenn noch niemand die Karte bewegt hat.
+        if (erster) {
+          erster = false;
+          if (standortVonHand.current) { setRegion(""); m.flyTo({ center: [lng, lat], zoom: Math.max(m.getZoom(), 9), duration: 900 }); }
+          else if (!selbstBewegt.current) { setRegion(""); m.jumpTo({ center: [lng, lat], zoom: 7 }); }
+        }
       },
-      (err) => { setStandortStatus(err.code === 1 ? "verweigert" : "fehler"); setStandortAn(false); },
+      (err) => melden(err.code === 1 ? "verweigert" : "fehler"),
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
     );
     return () => {
@@ -244,7 +260,7 @@ export default function IslandKarte() {
       standortMarker.current = null;
     };
   }, [standortAn, bereit]);
-  const markerRef = useRef(new globalThis.Map<string, Marker>());
+  const markerRef = useRef(new globalThis.Map<string, { marker: Marker; schluessel: string }>());
   const orteRef = useRef<OrtePrognose | null>(null);
   const [stationen, setStationen] = useState<Station[]>([]);
   const [webcams, setWebcams] = useState<Webcam[]>([]);
@@ -256,12 +272,12 @@ export default function IslandKarte() {
   const [zeigeStationen, setZeigeStationen] = useState(true);
   const [zeigeKameras, setZeigeKameras] = useState(true);
   const [zeigeZeit, setZeigeZeit] = useState(true);
-  // Vorhersage abspielen: Stunde um Stunde, am Ende wieder von vorne
-  const [spielt, setSpielt] = useState(false);
+  // Vorhersage abspielen (startet von selbst): in 10-Minuten-Schritten, am Ende wieder von vorne
+  const [spielt, setSpielt] = useState(true);
   const letzteStunde = wind ? wind.zeiten.length - 1 : 0;
   useEffect(() => {
     if (!spielt || letzteStunde <= start) return;
-    const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde ? start : x + 1)); }, 800);
+    const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde - 1e-6 ? start : Math.min(letzteStunde, aufSchritt(x + 1 / SCHRITTE_PRO_STUNDE)))); }, 800 / SCHRITTE_PRO_STUNDE);
     return () => clearInterval(id);
   }, [spielt, start, letzteStunde]);
   const [zeigeRegen, setZeigeRegen] = useState(false);
@@ -288,11 +304,12 @@ export default function IslandKarte() {
       if (weg) return;
       const f: TextSchluessel[] = [];
       if (w.status === "fulfilled") {
-        const jetzt = new Date().toISOString().slice(0, 13);
-        const i = Math.max(0, w.value.zeiten.findIndex((z) => z.slice(0, 13) === jetzt));
+        const jetzt = new Date().toISOString();
+        const i = w.value.zeiten.findIndex((z) => z.slice(0, 13) === jetzt.slice(0, 13));
+        const ab = i < 0 ? 0 : aufSchritt(i + Math.floor(Number(jetzt.slice(14, 16)) / 10) / SCHRITTE_PRO_STUNDE);
         setWind(w.value);
-        setStart(i);
-        setT(i);
+        setStart(ab);
+        setT(ab);
       } else f.push("karte.quelleWind");
       if (s.status === "fulfilled") setStationen(s.value);
       else f.push("karte.quelleStationen");
@@ -306,7 +323,7 @@ export default function IslandKarte() {
       else f.push("karte.quelleErdbeben");
       if (wa.status === "fulfilled") { setWarnDaten(wa.value); setWarnStatus("ok"); }
       else setWarnStatus("fehler");
-      setFehler(f);
+      setFehler((alt) => [...alt.filter((k) => k === "karte.quelleStationsprognose"), ...f]);
     });
     return () => {
       weg = true;
@@ -324,7 +341,7 @@ export default function IslandKarte() {
     if (!box.current) return;
     let map: MapLibreMap;
     try {
-      map = new MapLibreMap({ container: box.current, style: STIL, center: [-19.0, 64.95], zoom: 5.4, minZoom: 4.5, maxZoom: 12, maxBounds: [[-32, 61.5], [-5, 68.5]], attributionControl: false, cooperativeGestures: window.matchMedia("(pointer: coarse)").matches });
+      map = new MapLibreMap({ container: box.current, style: STIL, center: [-19.0, 64.95], zoom: 5.4, minZoom: 4.5, maxZoom: 12, maxBounds: [[-32, 61.5], [-5, 68.5]], attributionControl: false, fadeDuration: 0, cooperativeGestures: window.matchMedia("(pointer: coarse)").matches });
     } catch (e) {
       const m = e instanceof Error ? e.message : "";
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -410,13 +427,14 @@ export default function IslandKarte() {
         if (hover) map.setFeatureState({ source: "regionen", id: hover }, { hover: false });
         hover = null;
       });
-      map.on("click", "regionen-flaeche", (e: MapMouseEvent & { features?: MapGeoJSONFeature[] }) => {
-        // Klicks auf Stationen und Webcams gehören diesen, nicht der Region
+      // Klick auf die Karte: in die Region zoomen, nochmals klicken führt zurück auf ganz Island
+      map.on("click", (e: MapMouseEvent) => {
+        // Klicks auf Symbole gehören diesen; ist ein Fenster offen, schliesst der Klick nur das Fenster
         if (map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams", "erdbeben", "startplaetze"] }).length) return;
-        const id = String(e.features?.[0]?.properties?.id ?? "");
-        if (id) regionRef.current(id);
+        if (map.getContainer().querySelector(".maplibregl-popup")) return;
+        regionRef.current(regionBei(e.lngLat.lng, e.lngLat.lat), map.getZoom());
       });
-      map.on("movestart", (e: { originalEvent?: unknown }) => { if (e.originalEvent) setRegion(""); });
+      map.on("movestart", (e: { originalEvent?: unknown }) => { if (e.originalEvent) { selbstBewegt.current = true; setRegion(""); } });
       map.addLayer({
         id: "erdbeben", type: "symbol", source: "erdbeben",
         layout: {
@@ -439,7 +457,7 @@ export default function IslandKarte() {
         const zeile = (k: string, v: string) => el("div", {}, [el("span", { style: "color:#5b7491" }, [`${k}: `]), v]);
         const E = einheitRef.current, einh = E === "kmh" ? "km/h" : "m/s";
         const prog = p.prog === true;
-        const zeit = windRef.current?.zeiten[tRef.current] ?? "";
+        const zeit = zeitBei(windRef.current?.zeiten ?? [], tRef.current);
         const windText = (w: number, b: number, r: number, hat: boolean) => `${text(w, E)} ${einh}${hat ? ` ${tt("popup.aus")} ${richtungWort(r, spracheRef.current)}` : ""}${b >= 0 ? `, ${tt("popup.boeen")} ${text(b, E)} ${einh}` : ""}`;
         const pr = prognoseRef.current;
         const vl = prog && pr ? verlauf(pr.p, pr.idx, Number(p.id)) : null;
@@ -452,7 +470,7 @@ export default function IslandKarte() {
           ...(Number(p.temp) > -900 ? [zeile(tt("popup.temperatur"), `${Number(p.temp).toFixed(1)} °C`)] : []),
           ...(Number(p.feuchte) >= 0 ? [zeile(tt("popup.feuchte"), `${Math.round(Number(p.feuchte))} %`)] : []),
           ...(Number(p.hoehe) >= 0 ? [zeile(tt("popup.hoehe"), `${Math.round(Number(p.hoehe))} m`)] : []),
-          ...(vl ? [verlaufSvg(vl, vl.zeiten.indexOf(zeit), E), el("div", { style: "color:#5b7491;font-size:11px" }, [tt("popup.verlauf")])] : []),
+          ...(vl ? [verlaufSvg(vl, indexBei(vl.zeiten, zeit), E), el("div", { style: "color:#5b7491;font-size:11px" }, [tt("popup.verlauf")])] : []),
           ...(p.zeit ? [el("div", { style: "color:#5b7491;font-size:11px;margin-top:4px" }, [tt("popup.messung", { zeit: stundeLabel(String(p.zeit).slice(0, 16), spracheRef.current) })])] : []),
           ...(p.quelle ? [el("div", { style: "color:#5b7491;font-size:11px" }, [tt("popup.quelle", { name: p.quelle === "vedur" ? "Veðurstofa Íslands" : "Vegagerðin" })])] : []),
         ]);
@@ -568,11 +586,17 @@ export default function IslandKarte() {
     if (!m) return;
     setRegion(id);
     const eng = (box.current?.clientWidth ?? 800) < 620;
-    const unten = wind && (zeigeZeit || zeigeLegende) ? 150 : 50;
-    m.fitBounds(id === "ganz" ? GANZ_ISLAND : regionZoom(id), { padding: { top: eng ? 150 : 100, bottom: unten, left: 20, right: 20 }, maxZoom: 9, duration: 900 });
+    const unten = !versteckt && wind && (zeigeZeit || zeigeLegende) ? 150 : 50;
+    m.fitBounds(id === "ganz" ? GANZ_ISLAND : regionZoom(id), { padding: { top: versteckt ? 70 : eng ? 130 : 80, bottom: unten, left: 20, right: 20 }, maxZoom: 9, duration: 900 });
   };
   useEffect(() => {
-    regionRef.current = regionWaehlen;
+    regionRef.current = (id, zoom) => {
+      selbstBewegt.current = true;
+      const inRegion = region !== "" && region !== "ganz";
+      // Ab Zoom 8 sind die Regionen ausgeblendet: dort führt ein Klick nur noch aus einer gewählten Region zurück
+      if (inRegion && (id === region || zoom >= 8)) regionWaehlen("ganz");
+      else if (id && zoom < 8) regionWaehlen(id);
+    };
   });
 
   // Warnungen, Erdbeben und Wettersymbole
@@ -596,79 +620,121 @@ export default function IslandKarte() {
     (m.getSource("erdbeben") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
     m.setLayoutProperty("erdbeben", "visibility", zeigeBeben ? "visible" : "none");
   }, [bereit, bebenDaten, zeigeBeben]);
+  // Zu nah beieinander liegende Symbole: das wichtigere (weiter oben in der Liste) bleibt, die anderen erscheinen beim Hineinzoomen
+  const entzerren = useCallback(() => {
+    const m = karte.current;
+    if (!m) return;
+    const belegt: { x: number; y: number }[] = [];
+    for (const o of orteRef.current?.orte ?? []) {
+      const mk = markerRef.current.get(o.id)?.marker;
+      if (!mk) continue;
+      const p = m.project(mk.getLngLat());
+      const frei = belegt.every((b) => Math.abs(b.x - p.x) > 90 || Math.abs(b.y - p.y) > 70);
+      mk.getElement().style.display = frei ? "" : "none";
+      if (frei) belegt.push({ x: p.x, y: p.y });
+    }
+  }, []);
   useEffect(() => {
     const m = karte.current;
+    if (!m || !bereit) return;
     const marker = markerRef.current;
-    marker.forEach((mk) => mk.remove());
-    marker.clear();
-    if (!m || !bereit || !zeigeSymbole || !orteDaten) return;
-    const zeit = wind?.zeiten[t] ?? `${new Date().toISOString().slice(0, 13)}:00`;
-    const i = orteDaten.zeiten.indexOf(zeit);
-    if (i < 0) return;
-    const tt = (k: TextSchluessel, w?: Record<string, string | number>) => uebersetze(sprache, k, w);
-    const stunde = (o: OrtePrognose["orte"][number], j: number): StundenWetter => ({ code: o.code[j], temp: o.temp[j], regen: o.regen[j], schnee: o.schnee[j], wolken: o.wolken[j], wind: o.wind[j], boe: o.boe[j] });
-    const grad = (x: number | null) => (x == null ? "–" : `${Math.round(x)}°`);
-    for (const o of orteDaten.orte) {
-      const h = stunde(o, i);
-      const sym = wetterSymbol(h);
-      const titel = `${o.name}: ${tt(sym.text)}${sym.windText ? ` · ${tt(sym.windText)}` : ""}`;
-      const elt = ortElement(o.name, sym, grad(h.temp), titel);
-      elt.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        const zeile = (k: string, v: string) => el("div", {}, [el("span", { style: "color:#5b7491" }, [`${k}: `]), v]);
-        const E = einheitRef.current, einh = E === "kmh" ? "km/h" : "m/s";
-        const streifen = el("div", { style: "display:flex;gap:6px;margin-top:6px;overflow-x:auto" }, []);
-        for (let j = i; j < Math.min(o.code.length, i + 25); j += 3) {
-          const sj = wetterSymbol(stunde(o, j));
-          streifen.append(el("div", { style: "text-align:center;font-size:11px;min-width:34px", title: tt(sj.text) }, [
-            el("div", { style: "color:#5b7491" }, [orteDaten.zeiten[j].slice(11, 13)]),
-            el("div", { style: "font-size:20px;line-height:1.2" }, [sj.emoji + (sj.wind ? "💨" : "")]),
-            el("div", {}, [grad(o.temp[j])]),
-          ]));
-        }
-        const inhalt = el("div", { style: "font:13px/1.5 system-ui,sans-serif;color:#0b1b2e;min-width:210px" }, [
-          el("strong", { style: "font-size:14px" }, [o.name]),
-          el("div", { style: "font-size:15px;margin:2px 0" }, [`${sym.emoji} ${tt(sym.text)}${sym.windText ? ` · ${tt(sym.windText)}` : ""}`]),
-          el("div", { style: "color:#2f78c6;font-size:12px;font-weight:600" }, [tt("popup.prognoseFuer", { zeit: stundeLabel(zeit, sprache) })]),
-          zeile(tt("popup.temperatur"), `${h.temp == null ? "–" : h.temp.toFixed(1)} °C`),
-          zeile(tt("ort.niederschlag"), `${(h.regen ?? 0).toFixed(1)} mm/h${(h.schnee ?? 0) > 0.05 ? ` (${tt("ort.schnee")} ${(h.schnee ?? 0).toFixed(1)} cm/h)` : ""}`),
-          zeile(tt("popup.wind"), `${h.wind == null ? "–" : text(h.wind, E)} ${einh}${h.boe == null ? "" : `, ${tt("popup.boeen")} ${text(h.boe, E)} ${einh}`}`),
-          streifen,
-          el("div", { style: "color:#5b7491;font-size:11px;margin-top:4px" }, [tt("ort.quelle")]),
-        ]);
-        new Popup({ maxWidth: "300px", offset: [0, 4] }).setLngLat([o.lng, o.lat]).setDOMContent(inhalt).addTo(m);
-      });
-      marker.set(o.id, new Marker({ element: elt, anchor: "center", offset: [0, 14] }).setLngLat([o.lng, o.lat]).addTo(m));
-    }
-    // Zu nah beieinander liegende Symbole: das wichtigere (weiter oben in der Liste) bleibt, die anderen erscheinen beim Hineinzoomen
-    const entzerren = () => {
-      const belegt: { x: number; y: number }[] = [];
-      for (const mk of marker.values()) {
-        const p = m.project(mk.getLngLat());
-        const frei = belegt.every((b) => Math.abs(b.x - p.x) > 90 || Math.abs(b.y - p.y) > 70);
-        mk.getElement().style.display = frei ? "" : "none";
-        if (frei) belegt.push({ x: p.x, y: p.y });
-      }
-    };
-    entzerren();
     m.on("move", entzerren);
-    return () => { m.off("move", entzerren); };
-  }, [bereit, orteDaten, zeigeSymbole, wind, t, sprache, einheit]);
+    return () => {
+      m.off("move", entzerren);
+      marker.forEach((e) => e.marker.remove());
+      marker.clear();
+    };
+  }, [bereit, entzerren]);
+
+  // Fenster zu einem Ort: Werte zur Zeit des Antippens
+  const ortFenster = useCallback((id: string) => {
+    const m = karte.current, daten = orteRef.current;
+    const o = daten?.orte.find((x) => x.id === id);
+    if (!m || !daten || !o) return;
+    const sprache = spracheRef.current;
+    const tt = (k: TextSchluessel, w?: Record<string, string | number>) => uebersetze(sprache, k, w);
+    const zeit = zeitBei(windRef.current?.zeiten ?? daten.zeiten, tRef.current);
+    const i = indexBei(daten.zeiten, zeit);
+    if (i < 0) return;
+    const grad = (x: number | null) => (x == null ? "–" : `${Math.round(x)}°`);
+    const h = WETTER_STUNDE(o, i);
+    const sym = wetterSymbol(h);
+    const nachtBei = (z: string) => istNacht(alsMs(z), o.lat, o.lng);
+    const nacht = nachtBei(zeit);
+    const zeile = (k: string, v: string) => el("div", {}, [el("span", { style: "color:#5b7491" }, [`${k}: `]), v]);
+    const E = einheitRef.current, einh = E === "kmh" ? "km/h" : "m/s";
+    const name = (s: typeof sym, n: boolean) => tt(n && s.text === "wetter.sonnig" ? "wetter.klar" : s.text);
+    const streifen = el("div", { style: "display:flex;gap:6px;margin-top:6px;overflow-x:auto" }, []);
+    for (let j = Math.floor(i); j < Math.min(o.code.length, Math.floor(i) + 25); j += 3) {
+      const sj = wetterSymbol(WETTER_STUNDE(o, j));
+      const n = nachtBei(daten.zeiten[j]);
+      const bild = symbolElement(sj, n ? mondPhase(alsMs(daten.zeiten[j])) : null, 20);
+      if (sj.wind) bild.append("💨");
+      streifen.append(el("div", { style: "text-align:center;font-size:11px;min-width:34px", title: name(sj, n) }, [
+        el("div", { style: "color:#5b7491" }, [daten.zeiten[j].slice(11, 13)]),
+        el("div", { style: "font-size:20px;line-height:1.2;display:flex;justify-content:center;align-items:center;min-height:24px" }, [bild]),
+        el("div", {}, [grad(o.temp[j])]),
+      ]));
+    }
+    const inhalt = el("div", { style: "font:13px/1.5 system-ui,sans-serif;color:#0b1b2e;min-width:210px;max-width:min(270px,75vw)" }, [
+      el("strong", { style: "font-size:14px" }, [o.name]),
+      el("div", { style: "font-size:15px;margin:2px 0;display:flex;gap:6px;align-items:center" }, [symbolElement(sym, nacht ? mondPhase(alsMs(zeit)) : null, 18), `${name(sym, nacht)}${sym.windText ? ` · ${tt(sym.windText)}` : ""}`]),
+      el("div", { style: "color:#2f78c6;font-size:12px;font-weight:600" }, [tt("popup.prognoseFuer", { zeit: stundeLabel(zeit, sprache) })]),
+      zeile(tt("popup.temperatur"), `${h.temp == null ? "–" : h.temp.toFixed(1)} °C`),
+      zeile(tt("ort.niederschlag"), `${(h.regen ?? 0).toFixed(1)} mm/h${(h.schnee ?? 0) > 0.05 ? ` (${tt("ort.schnee")} ${(h.schnee ?? 0).toFixed(1)} cm/h)` : ""}`),
+      zeile(tt("popup.wind"), `${h.wind == null ? "–" : text(h.wind, E)} ${einh}${h.boe == null ? "" : `, ${tt("popup.boeen")} ${text(h.boe, E)} ${einh}`}`),
+      streifen,
+      el("div", { style: "color:#5b7491;font-size:11px;margin-top:4px" }, [tt("ort.quelle")]),
+    ]);
+    new Popup({ maxWidth: "300px", offset: [0, 4] }).setLngLat([o.lng, o.lat]).setDOMContent(inhalt).addTo(m);
+  }, []);
+
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    const marker = markerRef.current;
+    const zeit = wind ? zeitBei(wind.zeiten, t) : new Date().toISOString().slice(0, 16);
+    const i = orteDaten ? indexBei(orteDaten.zeiten, zeit) : -1;
+    if (!zeigeSymbole || !orteDaten || i < 0) {
+      marker.forEach((e) => e.marker.remove());
+      marker.clear();
+      return;
+    }
+    const tt = (k: TextSchluessel) => uebersetze(sprache, k);
+    const mond = mondPhase(alsMs(zeit));
+    for (const o of orteDaten.orte) {
+      const h = WETTER_STUNDE(o, i);
+      const sym = wetterSymbol(h);
+      const nacht = istNacht(alsMs(zeit), o.lat, o.lng);
+      const grad = h.temp == null ? "–" : `${Math.round(h.temp)}°`;
+      const wort = tt(nacht && sym.text === "wetter.sonnig" ? "wetter.klar" : sym.text);
+      const titel = `${o.name}: ${wort}${sym.windText ? ` · ${tt(sym.windText)}` : ""}`;
+      const schluessel = [titel, grad, sym.emoji, sym.stufe, sym.wind, sym.gefahr, nacht ? `${Math.round(mond.anteil * 50)}${mond.zunehmend}` : ""].join("|");
+      const alt = marker.get(o.id);
+      if (alt?.schluessel === schluessel) continue;
+      const elt = ortElement(o.name, sym, grad, titel, nacht ? mond : null);
+      elt.addEventListener("click", (ev) => { ev.stopPropagation(); ortFenster(o.id); });
+      const mk = new Marker({ element: elt, anchor: "center", offset: [0, 14] }).setLngLat([o.lng, o.lat]).addTo(m);
+      alt?.marker.remove();
+      marker.set(o.id, { marker: mk, schluessel });
+    }
+    entzerren();
+  }, [bereit, orteDaten, zeigeSymbole, wind, t, sprache, entzerren, ortFenster]);
 
   // Stationen / Webcams in die Karte schreiben
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
-    const zeit = wind?.zeiten[t] ?? "";
-    const anzeige = zeigePrognose && prognose ? mitPrognose(stationen, prognose, prognoseRef.current?.idx ?? new Map(), zeit) : stationen;
+    const zeit = wind ? zeitBei(wind.zeiten, t) : "";
+    const anzeige = prognose ? mitPrognose(stationen, prognose, prognoseRef.current?.idx ?? new Map(), zeit) : stationen;
     (m.getSource("stationen") as GeoJSONSource | undefined)?.setData(stationenGeoJson(anzeige, einheit));
-  }, [bereit, stationen, einheit, zeigePrognose, prognose, wind, t]);
+  }, [bereit, stationen, einheit, prognose, wind, t]);
 
   // Startplätze: Wind der nächsten Messstation (≤ 10 km, nicht älter als 3 h), sonst und für spätere Stunden das Modellraster
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
-    const jetzt = Date.now(), zeit = wind?.zeiten[t] ?? "";
+    const jetzt = Date.now(), zeit = wind ? zeitBei(wind.zeiten, t) : "";
     const brauchbar = t !== start ? [] : stationen.filter((s) => s.richtung != null && s.zeit && Math.abs(jetzt - Date.parse(/Z|[+-]\d\d:\d\d$/.test(s.zeit) ? s.zeit : `${s.zeit}Z`)) < 3 * 3600_000);
     const features = startplaetze.map((sp, i) => {
       let naechste: Station | null = null, km = 10;
@@ -681,7 +747,7 @@ export default function IslandKarte() {
       else if (wind) {
         const uv = windBei(wind, t, sp.lat, sp.lng);
         const zelle = Math.round((sp.lat - wind.lat0) / wind.dlat) * wind.nx + Math.round((sp.lng - wind.lng0) / wind.dlng);
-        if (uv) w = { wind: Math.hypot(uv.u, uv.v), boe: wind.boe[t]?.[zelle] ?? null, richtung: ((Math.atan2(-uv.u, -uv.v) * 180) / Math.PI + 360) % 360 };
+        if (uv) w = { wind: Math.hypot(uv.u, uv.v), boe: wertBei([wind.boe[Math.floor(t)]?.[zelle] ?? null, wind.boe[Math.floor(t) + 1]?.[zelle] ?? null], t - Math.floor(t)), richtung: ((Math.atan2(-uv.u, -uv.v) * 180) / Math.PI + 360) % 360 };
       }
       const status = startStatus(sp.richtungen, w, grenzen(sp));
       const bildId = startBildId(sp.richtungen, status);
@@ -696,17 +762,15 @@ export default function IslandKarte() {
     for (const id of ["startplaetze", "startplaetze-text"]) m.setLayoutProperty(id, "visibility", zeigeStart ? "visible" : "none");
   }, [bereit, startplaetze, stationen, wind, t, start, zeigeStart]);
 
-  // Stationsprognose erst beim ersten Einschalten laden (spart Abrufe bei Open-Meteo)
+  // Stationsprognose: immer eingeschaltet (vom Server 3 Stunden zwischengespeichert)
   useEffect(() => {
-    if (!zeigePrognose || prognose || prognoseLaedt) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPrognoseLaedt(true);
+    let weg = false;
     fetch("/api/island/stationsprognose")
       .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<StationsPrognose>; })
-      .then((d) => { prognoseRef.current = { p: d, idx: indexMap(d) }; setPrognose(d); })
-      .catch(() => { setZeigePrognose(false); setFehler((f) => (f.includes("karte.quelleStationsprognose") ? f : [...f, "karte.quelleStationsprognose"])); })
-      .finally(() => setPrognoseLaedt(false));
-  }, [zeigePrognose, prognose, prognoseLaedt]);
+      .then((d) => { if (!weg) { prognoseRef.current = { p: d, idx: indexMap(d) }; setPrognose(d); } })
+      .catch(() => { if (!weg) setFehler((f) => (f.includes("karte.quelleStationsprognose") ? f : [...f, "karte.quelleStationsprognose"])); });
+    return () => { weg = true; };
+  }, []);
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
@@ -732,7 +796,8 @@ export default function IslandKarte() {
       return;
     }
     const ZELLE = 8;
-    const ti = regenDaten.zeiten.indexOf(wind.zeiten[t]); // gleiche Stunde wie der Wind
+    const ti = indexBei(regenDaten.zeiten, zeitBei(wind.zeiten, t)); // gleiche Zeit wie der Wind
+    const t0 = Math.floor(ti + 1e-6), at = ti - t0;
     const klein = document.createElement("canvas");
     const kctx = klein.getContext("2d");
     if (!kctx) return;
@@ -747,7 +812,8 @@ export default function IslandKarte() {
       for (let y = 0; y < ze; y++) {
         for (let x = 0; x < sp; x++) {
           const ll = m.unproject([x * ZELLE + ZELLE / 2, y * ZELLE + ZELLE / 2]);
-          const mm = ti < 0 ? null : regenBei(regenDaten, ti, ll.lat, ll.lng);
+          let mm = ti < 0 ? null : regenBei(regenDaten, t0, ll.lat, ll.lng);
+          if (mm != null && at > 1e-6) mm += ((regenBei(regenDaten, t0 + 1, ll.lat, ll.lng) ?? mm) - mm) * at;
           const c = mm == null ? null : regenFarbe(mm);
           if (!c) continue;
           const i = (y * sp + x) * 4;
@@ -915,7 +981,7 @@ export default function IslandKarte() {
   };
 
   const max = wind ? wind.zeiten.length - 1 : 0;
-  const jetztLabel = wind ? stundeLabel(wind.zeiten[t], sprache) : "";
+  const jetztLabel = wind ? stundeLabel(zeitBei(wind.zeiten, t), sprache) : "";
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
 
   return (
@@ -937,15 +1003,12 @@ export default function IslandKarte() {
           <button type="button" style={{ ...knopf(false), fontVariantNumeric: "tabular-nums" }} title={tx("karte.zurueckJetzt")} aria-label={`${jetztLabel}, ${tx("karte.zurueckJetzt")}`} onClick={() => { setSpielt(false); setT(start); }}>🕒 {jetztLabel} ✕</button>
         )}
         {!versteckt && (<>
-        <button type="button" style={knopf(standortAn)} aria-pressed={standortAn} onClick={() => { setStandortStatus(""); setStandortAn((v) => !v); }}>{tx("karte.standort")}{standortStatus === "sucht" ? " …" : ""}</button>
+        <button type="button" style={knopf(standortAn)} aria-pressed={standortAn} onClick={() => { standortVonHand.current = true; setStandortStatus(""); setStandortAn((v) => !v); }}>{tx("karte.standort")}{standortStatus === "sucht" ? " …" : ""}</button>
         <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
         {regenDaten && (
           <button type="button" style={knopf(zeigeRegen)} aria-pressed={zeigeRegen} onClick={() => setZeigeRegen((v) => !v)}>{tx("karte.regen")}</button>
         )}
         <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>{tx("karte.stationen")}{stationen.length ? ` (${stationen.length})` : ""}</button>
-        {stationen.length > 0 && wind && (
-          <button type="button" style={knopf(zeigePrognose)} aria-pressed={zeigePrognose} onClick={() => setZeigePrognose((v) => !v)}>{tx("karte.stationsPrognose")}{prognoseLaedt ? " …" : ""}</button>
-        )}
         <button type="button" style={knopf(zeigeKameras)} aria-pressed={zeigeKameras} onClick={() => setZeigeKameras((v) => !v)}>{tx("karte.webcams")}{webcams.length ? ` (${webcams.length})` : ""}</button>
         {startplaetze.length > 0 && <button type="button" style={knopf(zeigeStart)} aria-pressed={zeigeStart} onClick={() => setZeigeStart((v) => !v)}>{tx("karte.startplaetze")} ({startplaetze.length})</button>}
         {bebenDaten && (
@@ -971,15 +1034,6 @@ export default function IslandKarte() {
         <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
         </>)}
       </div>
-      {!versteckt && (
-      <div role="group" aria-label={tx("region.aria")} style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, scrollbarWidth: "thin" }}>
-        {[{ id: "ganz", name: "region.ganz" as TextSchluessel }, ...REGIONEN].map((r) => (
-          <button key={r.id} type="button" aria-pressed={region === r.id} onClick={() => regionWaehlen(r.id)} style={{ ...knopf(region === r.id), padding: "4px 10px", fontSize: 12, whiteSpace: "nowrap", flex: "0 0 auto", ...(region === r.id ? {} : { background: "rgba(255,255,255,0.92)" }) }}>
-            {tx(r.name)}
-          </button>
-        ))}
-      </div>
-      )}
       {(standortStatus === "verweigert" || standortStatus === "ausserhalb" || standortStatus === "fehler") && (
         <div role="status" style={{ alignSelf: "flex-start", maxWidth: "100%", background: "#fff3e0", color: "#7a4300", border: "1px solid #f0c27a", borderRadius: 12, padding: "5px 10px", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 4px rgba(0,0,0,.2)" }}>
           📍 {tx(standortStatus === "verweigert" ? "karte.standortVerweigert" : standortStatus === "ausserhalb" ? "karte.standortAusserhalb" : "karte.standortFehler")}
@@ -999,7 +1053,7 @@ export default function IslandKarte() {
               <strong>{tx("karte.uhr", { zeit: jetztLabel })} <span style={{ fontWeight: 400, color: "#5b7491" }}>{tx("karte.zeitHinweis")}</span></strong>
               <button type="button" onClick={() => { setSpielt(false); setT(start); }} style={{ ...knopf(t === start), padding: "3px 10px", fontSize: 12 }}>{tx("karte.jetzt")}</button>
             </div>
-            <input type="range" min={start} max={max} step={1} value={t} onChange={(e) => { setSpielt(false); setT(Number(e.target.value)); }} aria-label={tx("karte.stunde")} style={{ width: "100%", margin: "6px 0 4px" }} />
+            <input type="range" min={0} max={Math.round((max - start) * SCHRITTE_PRO_STUNDE)} step={1} value={Math.round((t - start) * SCHRITTE_PRO_STUNDE)} onChange={(e) => { setSpielt(false); setT(aufSchritt(start + Number(e.target.value) / SCHRITTE_PRO_STUNDE)); }} aria-label={tx("karte.stunde")} style={{ width: "100%", margin: "6px 0 4px" }} />
           </>
         ) : !wind ? (
           <div style={{ fontSize: 13, color: "#5b7491" }}>{fehler.length ? tx("karte.keinWind") : tx("karte.windLaedt")}</div>
@@ -1013,7 +1067,7 @@ export default function IslandKarte() {
               {i === 0 ? `<${text(GRENZEN[0], einheit)}` : i === FARBEN.length - 1 ? `>${text(GRENZEN[i - 1], einheit)}` : `${text(GRENZEN[i - 1], einheit)}–${text(GRENZEN[i], einheit)}`}
             </span>
           ))}
-          <span style={{ marginLeft: "auto" }}>{tx(zeigePrognose && prognose ? "karte.legendePrognose" : "karte.legende")}</span>
+          <span style={{ marginLeft: "auto" }}>{tx(prognose ? "karte.legendePrognose" : "karte.legende")}</span>
         </div>
         )}
         {zeigeLegende && zeigeRegen && regenDaten && (

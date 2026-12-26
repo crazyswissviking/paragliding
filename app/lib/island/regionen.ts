@@ -34,6 +34,15 @@ export function regionZoom(id: string): [[number, number], [number, number]] {
   return REGIONEN.find((r) => r.id === id)?.zoom ?? GANZ_ISLAND;
 }
 
+/** Region unter einem Punkt, sonst "" */
+export function regionBei(lng: number, lat: number): string {
+  const drin = (f: [number, number][]) => f.reduce((inn, [x1, y1], i) => {
+    const [x2, y2] = f[(i + 1) % f.length];
+    return y1 > lat !== y2 > lat && lng < ((x2 - x1) * (lat - y1)) / (y2 - y1) + x1 ? !inn : inn;
+  }, false);
+  return REGIONEN.find((r) => drin(r.flaeche))?.id ?? "";
+}
+
 export function regionenFlaechen(name: (k: TextSchluessel) => string) {
   return {
     type: "FeatureCollection" as const,
