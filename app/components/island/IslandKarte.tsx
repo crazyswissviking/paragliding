@@ -10,6 +10,8 @@ import { wetterSymbol, type StundenWetter } from "../../lib/island/wettersymbol"
 import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } from "./symbole";
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import WarnBanner from "./WarnBanner";
+import Wetterkarten from "./Wetterkarten";
+import { iconZeile } from "./iconZeile";
 import { GANZ_ISLAND, REGIONEN, regionBei, regionZoom, regionenFlaechen, regionenNamen } from "../../lib/island/regionen";
 import { aufSchritt, indexBei, istNacht, mondPhase, SCHRITTE_PRO_STUNDE, wertBei, zeitBei } from "../../lib/island/zeit";
 import { indexMap, mitPrognose, verlauf, type StationAnzeige, type Verlauf } from "../../lib/island/prognose";
@@ -94,6 +96,23 @@ const startBildId = (richtungen: number[], status: number) => `sp-${START_FARBEN
 
 function webcamsGeoJson(cams: Webcam[]) {
   return { type: "FeatureCollection" as const, features: cams.map((c, i) => ({ type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [c.lng, c.lat] }, properties: { i } })) };
+}
+
+// Buchstabe H/T mit dem Finger oder der Maus verschieben
+function ziehbar(verschieben: (e: HTMLElement, dx: number, dy: number) => void): HTMLElement {
+  const e = document.createElement("div");
+  e.style.cssText = "position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:none;cursor:grab;user-select:none";
+  let von: { x: number; y: number } | null = null;
+  e.addEventListener("pointerdown", (ev) => { ev.preventDefault(); von = { x: ev.clientX, y: ev.clientY }; e.setPointerCapture(ev.pointerId); });
+  e.addEventListener("pointermove", (ev) => {
+    if (!von) return;
+    verschieben(e, ev.clientX - von.x, ev.clientY - von.y);
+    von = { x: ev.clientX, y: ev.clientY };
+  });
+  const los = () => { von = null; };
+  e.addEventListener("pointerup", los);
+  e.addEventListener("pointercancel", los);
+  return e;
 }
 
 function el(tag: string, props: Record<string, string> = {}, kinder: (Node | string)[] = []): HTMLElement {
@@ -182,6 +201,10 @@ export default function IslandKarte() {
   const dunkelRef = useRef(true); // dunkle Partikel auf der Windfläche
   const flaecheCanvas = useRef<HTMLCanvasElement | null>(null); // Bild der Windfläche, wird als Kartenebene gezeigt
   const druckBox = useRef<HTMLDivElement>(null);
+  // Buchstaben H/T: je Zentrum ein bleibendes Element, das man verschieben kann (dx/dy in Pixeln)
+  const druckSpuren = useRef<{ art: string; lat: number; lng: number; dx: number; dy: number; el: HTMLElement }[]>([]);
+  const druckNeu = useRef<() => void>(() => {});
+  const [wetterkarten, setWetterkarten] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
   const einheitRef = useRef<Einheit>("kmh");
   const camsRef = useRef<Webcam[]>([]);
   const regionRef = useRef<(id: string, zoom: number) => void>(() => {});
@@ -473,6 +496,7 @@ export default function IslandKarte() {
           zeile(tt("popup.wind"), `${text(Number(p.wind), E)} ${einh}${p.hatR ? ` ${tt("popup.aus")} ${richtungWort(Number(p.richtung), spracheRef.current)}` : ""}`),
           ...(Number(p.boe) >= 0 ? [zeile(tt("popup.boeen"), `${text(Number(p.boe), E)} ${einh}`)] : []),
           ...(prog ? [zeile(tt("popup.gemessen"), windText(Number(p.mWind), Number(p.mBoe), Number(p.mRichtung), Number(p.mRichtung) >= 0))] : []),
+          ...(zeit ? [iconZeile(e.lngLat.lat, e.lngLat.lng, zeit, (w, b, r) => windText(w, b ?? -1, r ?? 0, r != null))] : []),
           ...(Number(p.temp) > -900 ? [zeile(tt("popup.temperatur"), `${Number(p.temp).toFixed(1)} °C`)] : []),
           ...(Number(p.feuchte) >= 0 ? [zeile(tt("popup.feuchte"), `${Math.round(Number(p.feuchte))} %`)] : []),
           ...(Number(p.hoehe) >= 0 ? [zeile(tt("popup.hoehe"), `${Math.round(Number(p.hoehe))} m`)] : []),
@@ -835,32 +859,52 @@ export default function IslandKarte() {
     if (!m || !box || !bereit || !druck || !wind) return;
     const i = indexBei(druck.zeiten, zeitBei(wind.zeiten, t));
     const zentren = i < 0 ? [] : druckZentren(druck, i);
+    // Zentren den bisherigen Buchstaben zuordnen, damit eine Verschiebung beim Abspielen erhalten bleibt
+    const frei = [...druckSpuren.current];
+    const spuren = zentren.map((z) => {
+      const k = frei.findIndex((q) => q.art === z.art && Math.abs(q.lat - z.lat) < 8 && Math.abs(q.lng - z.lng) < 16);
+      const spur = k >= 0 ? frei.splice(k, 1)[0] : { art: z.art, lat: z.lat, lng: z.lng, dx: 0, dy: 0, el: ziehbar((e, dx, dy) => {
+        const q = druckSpuren.current.find((x) => x.el === e);
+        if (q) { q.dx += dx; q.dy += dy; druckNeu.current(); }
+      }) };
+      spur.lat = z.lat; spur.lng = z.lng;
+      return { z, spur };
+    });
+    frei.forEach((q) => q.el.remove());
+    druckSpuren.current = spuren.map((x) => x.spur);
     const zeichnen = () => {
       const { clientWidth: B, clientHeight: H } = m.getContainer();
       // Innerer Bereich für die Randhinweise: frei von Schaltflächen und Zeitleiste
       const l = 40, r = B - 40, o = Math.min(190, H * 0.3), u = H - Math.min(150, H * 0.22);
       const mx = (l + r) / 2, my = (o + u) / 2;
       const belegt: { x: number; y: number }[] = [];
-      const teile = zentren.flatMap((z) => {
+      for (const { z, spur } of spuren) {
         const p = m.project([z.lng, z.lat]);
         let { x, y } = p, pfeil: number | null = null;
         if (x < 0 || y < 0 || x > B || y > H) {
           const dx = x - mx, dy = y - my;
           const f = Math.min((r - mx) / Math.abs(dx || 1e-9), (u - my) / Math.abs(dy || 1e-9));
           x = mx + dx * f; y = my + dy * f; pfeil = Math.atan2(dy, dx);
-          if (belegt.some((q) => Math.abs(q.x - x) < 70 && Math.abs(q.y - y) < 55)) return [];
+          if (belegt.some((q) => Math.abs(q.x - x) < 70 && Math.abs(q.y - y) < 55)) { spur.el.remove(); continue; }
         }
         belegt.push({ x, y });
-        const el = druckElement(uebersetze(sprache, z.art === "hoch" ? "karte.druckHoch" : "karte.druckTief"), z.art === "hoch" ? "#1556b0" : "#c5221f", z.hpa, pfeil);
-        el.style.left = `${x}px`; el.style.top = `${y}px`;
-        return [el];
-      });
-      box.replaceChildren(...teile);
+        const bild = druckElement(uebersetze(sprache, z.art === "hoch" ? "karte.druckHoch" : "karte.druckTief"), z.art === "hoch" ? "#1556b0" : "#c5221f", z.hpa, pfeil);
+        bild.style.position = "static";
+        bild.style.transform = "none";
+        spur.el.replaceChildren(bild);
+        spur.el.style.left = `${Math.max(20, Math.min(B - 20, x + spur.dx))}px`;
+        spur.el.style.top = `${Math.max(30, Math.min(H - 30, y + spur.dy))}px`;
+        if (spur.el.parentNode !== box) box.append(spur.el);
+      }
     };
+    // Beim Zoomen gilt wieder die berechnete Lage
+    const zurueck = () => druckSpuren.current.forEach((q) => { q.dx = 0; q.dy = 0; });
+    druckNeu.current = zeichnen;
     zeichnen();
+    m.on("zoomstart", zurueck);
     m.on("move", zeichnen);
     m.on("resize", zeichnen);
-    return () => { m.off("move", zeichnen); m.off("resize", zeichnen); box.replaceChildren(); };
+    return () => { m.off("zoomstart", zurueck); m.off("move", zeichnen); m.off("resize", zeichnen); };
   }, [bereit, druck, wind, t, sprache]);
 
   // Windpartikel
@@ -1014,6 +1058,7 @@ export default function IslandKarte() {
       <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
       <canvas ref={regenCanvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
       <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
+      {wetterkarten && <Wetterkarten {...wetterkarten} tx={tx} schliessen={() => setWetterkarten(null)} />}
       <div ref={druckBox} aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }} />
 
       <div style={{ position: "absolute", top: "calc(10px + var(--s-t))", left: "calc(10px + var(--s-l))", display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px - var(--s-l) - var(--s-r))" }}>
@@ -1025,6 +1070,9 @@ export default function IslandKarte() {
           <button type="button" style={knopf(spielt)} onClick={() => setSpielt((v) => !v)}>{spielt ? tx("karte.pause") : tx("karte.abspielen")}</button>
         )}
         <button type="button" style={knopf(false)} onClick={() => { selbstBewegt.current = true; regionWaehlen("ganz"); }}>{tx("region.ganz")}</button>
+        {!versteckt && (
+          <button type="button" style={knopf(false)} onClick={() => { const m = karte.current; if (!m) return; setSpielt(false); const c = m.getCenter(); setWetterkarten({ lat: c.lat, lng: c.lng, zoom: Math.max(3, Math.min(11, Math.round(m.getZoom()))) }); }}>{tx("karte.wetterkarten")}</button>
+        )}
         {wind && (spielt || t !== start) && (versteckt || !zeigeZeit) && (
           <button type="button" style={{ ...knopf(false), fontVariantNumeric: "tabular-nums" }} title={tx("karte.zurueckJetzt")} aria-label={`${jetztLabel}, ${tx("karte.zurueckJetzt")}`} onClick={() => { setSpielt(false); setT(start); }}>🕒 {jetztLabel} ✕</button>
         )}
