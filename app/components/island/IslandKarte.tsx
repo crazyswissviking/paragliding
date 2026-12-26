@@ -41,7 +41,7 @@ export function windBei(w: WindRaster, t: number, lat: number, lng: number): { u
     const i = y0 * w.nx + x0;
     return (a[i] * (1 - ax) + a[i + 1] * ax) * (1 - ay) + (a[i + w.nx] * (1 - ax) + a[i + w.nx + 1] * ax) * ay;
   };
-  // Zwischen zwei Stunden (10-Minuten-Schritte) wird linear gemischt
+  // Zwischen zwei Stunden (5-Minuten-Schritte) wird linear gemischt
   const t0 = Math.floor(t + 1e-6), t1 = Math.min(t0 + 1, w.u.length - 1), at = Math.max(0, t - t0);
   const misch = (r: number[][]) => (at < 1e-6 || t0 === t1 ? f(r[t0]) : f(r[t0]) * (1 - at) + f(r[t1]) * at);
   return { u: misch(w.u), v: misch(w.v) };
@@ -162,6 +162,7 @@ const RAND_CSS = `
 .ik-karte .maplibregl-ctrl-top-right,.ik-karte .maplibregl-ctrl-bottom-right{right:var(--s-r)}
 .ik-karte .maplibregl-popup{z-index:1} /* über den Windpartikeln */
 .ik-versteckt .maplibregl-ctrl-top-right{display:none}`;
+const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo
 const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1200px)";
 
 export default function IslandKarte() {
@@ -192,7 +193,7 @@ export default function IslandKarte() {
   const [warnOffen, setWarnOffen] = useState(false);
   const [zeigeSymbole, setZeigeSymbole] = useState(true);
   const [zeigeBeben, setZeigeBeben] = useState(true);
-  const [zeigeStart, setZeigeStart] = useState(true);
+  const [zeigeStart, setZeigeStart] = useState(false); // Startplätze erst auf Wunsch
   const [startplaetze, setStartplaetze] = useState<Startplatz[]>([]);
   const startRef = useRef<Startplatz[]>([]);
   useEffect(() => {
@@ -272,12 +273,12 @@ export default function IslandKarte() {
   const [zeigeStationen, setZeigeStationen] = useState(true);
   const [zeigeKameras, setZeigeKameras] = useState(true);
   const [zeigeZeit, setZeigeZeit] = useState(true);
-  // Vorhersage abspielen (startet von selbst): in 10-Minuten-Schritten, am Ende wieder von vorne
-  const [spielt, setSpielt] = useState(true);
+  // Vorhersage abspielen (erst auf Knopfdruck, die Daten sind dann schon geladen): in 5-Minuten-Schritten, am Ende wieder von vorne
+  const [spielt, setSpielt] = useState(false);
   const letzteStunde = wind ? wind.zeiten.length - 1 : 0;
   useEffect(() => {
     if (!spielt || letzteStunde <= start) return;
-    const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde - 1e-6 ? start : Math.min(letzteStunde, aufSchritt(x + 1 / SCHRITTE_PRO_STUNDE)))); }, 800 / SCHRITTE_PRO_STUNDE);
+    const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde - 1e-6 ? start : Math.min(letzteStunde, aufSchritt(x + 1 / SCHRITTE_PRO_STUNDE)))); }, MS_PRO_STUNDE / SCHRITTE_PRO_STUNDE);
     return () => clearInterval(id);
   }, [spielt, start, letzteStunde]);
   const [zeigeRegen, setZeigeRegen] = useState(false);
@@ -306,7 +307,7 @@ export default function IslandKarte() {
       if (w.status === "fulfilled") {
         const jetzt = new Date().toISOString();
         const i = w.value.zeiten.findIndex((z) => z.slice(0, 13) === jetzt.slice(0, 13));
-        const ab = i < 0 ? 0 : aufSchritt(i + Math.floor(Number(jetzt.slice(14, 16)) / 10) / SCHRITTE_PRO_STUNDE);
+        const ab = i < 0 ? 0 : aufSchritt(i + Math.floor((Number(jetzt.slice(14, 16)) / 60) * SCHRITTE_PRO_STUNDE) / SCHRITTE_PRO_STUNDE);
         setWind(w.value);
         setStart(ab);
         setT(ab);
@@ -734,6 +735,8 @@ export default function IslandKarte() {
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
+    for (const id of ["startplaetze", "startplaetze-text"]) m.setLayoutProperty(id, "visibility", zeigeStart ? "visible" : "none");
+    if (!zeigeStart) return;
     const jetzt = Date.now(), zeit = wind ? zeitBei(wind.zeiten, t) : "";
     const brauchbar = t !== start ? [] : stationen.filter((s) => s.richtung != null && s.zeit && Math.abs(jetzt - Date.parse(/Z|[+-]\d\d:\d\d$/.test(s.zeit) ? s.zeit : `${s.zeit}Z`)) < 3 * 3600_000);
     const features = startplaetze.map((sp, i) => {
@@ -759,7 +762,6 @@ export default function IslandKarte() {
       };
     });
     (m.getSource("startplaetze") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
-    for (const id of ["startplaetze", "startplaetze-text"]) m.setLayoutProperty(id, "visibility", zeigeStart ? "visible" : "none");
   }, [bereit, startplaetze, stationen, wind, t, start, zeigeStart]);
 
   // Stationsprognose: immer eingeschaltet, bei «Jetzt» gelten die Messwerte (vom Server 3 Stunden zwischengespeichert)
@@ -1046,24 +1048,24 @@ export default function IslandKarte() {
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
       {!versteckt && (!wind || zeigeZeit || zeigeLegende) && (
-      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", background: "rgba(255,255,255,0.93)", borderRadius: 14, padding: "10px 14px", boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
+      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", marginInline: "auto", width: "max(50%, min(300px, 100% - 20px - var(--s-l) - var(--s-r)))", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
         {wind && zeigeZeit ? (
           <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }}>
-              <strong>{tx("karte.uhr", { zeit: jetztLabel })} <span style={{ fontWeight: 400, color: "#5b7491" }}>{tx("karte.zeitHinweis")}</span></strong>
-              <button type="button" onClick={() => { setSpielt(false); setT(start); }} style={{ ...knopf(t === start), padding: "3px 10px", fontSize: 12 }}>{tx("karte.jetzt")}</button>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 11 }}>
+              <strong style={{ minWidth: 0 }}>{tx("karte.uhr", { zeit: jetztLabel })} <span style={{ fontWeight: 400, color: "#5b7491" }}>{tx("karte.zeitHinweis")}</span></strong>
+              <button type="button" onClick={() => { setSpielt(false); setT(start); }} style={{ ...knopf(t === start), padding: "1px 8px", fontSize: 11 }}>{tx("karte.jetzt")}</button>
             </div>
-            <input type="range" min={0} max={Math.round((max - start) * SCHRITTE_PRO_STUNDE)} step={1} value={Math.round((t - start) * SCHRITTE_PRO_STUNDE)} onChange={(e) => { setSpielt(false); setT(aufSchritt(start + Number(e.target.value) / SCHRITTE_PRO_STUNDE)); }} aria-label={tx("karte.stunde")} style={{ width: "100%", margin: "6px 0 4px" }} />
+            <input type="range" min={0} max={Math.round((max - start) * SCHRITTE_PRO_STUNDE)} step={1} value={Math.round((t - start) * SCHRITTE_PRO_STUNDE)} onChange={(e) => { setSpielt(false); setT(aufSchritt(start + Number(e.target.value) / SCHRITTE_PRO_STUNDE)); }} aria-label={tx("karte.stunde")} style={{ display: "block", width: "100%", height: 16, margin: "2px 0" }} />
           </>
         ) : !wind ? (
           <div style={{ fontSize: 13, color: "#5b7491" }}>{fehler.length ? tx("karte.keinWind") : tx("karte.windLaedt")}</div>
         ) : null}
         {zeigeLegende && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#33506f", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 9, color: "#33506f", flexWrap: "wrap" }}>
           <span>{tx("karte.staerke", { einheit: einheit === "kmh" ? "km/h" : "m/s" })}</span>
           {FARBEN.map((f, i) => (
             <span key={f} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <span style={{ width: 14, height: 8, borderRadius: 4, background: f, display: "inline-block" }} />
+              <span style={{ width: 9, height: 6, borderRadius: 4, background: f, display: "inline-block" }} />
               {i === 0 ? `<${text(GRENZEN[0], einheit)}` : i === FARBEN.length - 1 ? `>${text(GRENZEN[i - 1], einheit)}` : `${text(GRENZEN[i - 1], einheit)}–${text(GRENZEN[i], einheit)}`}
             </span>
           ))}
@@ -1071,13 +1073,13 @@ export default function IslandKarte() {
         </div>
         )}
         {zeigeLegende && zeigeRegen && regenDaten && (
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#33506f", flexWrap: "wrap", marginTop: 4 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 9, color: "#33506f", flexWrap: "wrap", marginTop: 2 }}>
             <span>{tx("karte.regenLegende")}</span>
             {REGEN_LEGENDE.map((mm, i) => {
               const c = regenFarbe(mm) ?? [0, 0, 0, 0];
               return (
                 <span key={mm} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <span style={{ width: 14, height: 8, borderRadius: 4, background: `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${Math.min(1, c[3] + 0.25)})`, display: "inline-block" }} />
+                  <span style={{ width: 9, height: 6, borderRadius: 4, background: `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${Math.min(1, c[3] + 0.25)})`, display: "inline-block" }} />
                   {i === REGEN_LEGENDE.length - 1 ? `>${mm}` : `${mm}–${REGEN_LEGENDE[i + 1]}`}
                 </span>
               );

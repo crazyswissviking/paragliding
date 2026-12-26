@@ -1,7 +1,7 @@
-// Zwischenwerte zwischen zwei Prognosestunden (Abspielen in 10-Minuten-Schritten), Sonnenstand und Mondphase.
-export const SCHRITTE_PRO_STUNDE = 6;
+// Zwischenwerte zwischen zwei Prognosestunden (Abspielen in 5-Minuten-Schritten), Sonnenstand und Mondphase.
+export const SCHRITTE_PRO_STUNDE = 12;
 
-/** Stundenindex auf ganze 10 Minuten runden */
+/** Stundenindex auf ganze 5 Minuten runden */
 export const aufSchritt = (t: number) => Math.round(t * SCHRITTE_PRO_STUNDE) / SCHRITTE_PRO_STUNDE;
 
 /** Zeitpunkt "YYYY-MM-DDTHH:MM" (UTC) zu einem gebrochenen Stundenindex */
