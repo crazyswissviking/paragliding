@@ -1,5 +1,44 @@
 // Zeichnerische Helfer für die Island-Karte: Vulkan-Symbol (Erdbeben) und Wetter-Marker (HTML) – nur im Browser benutzt.
 import type { Wettersymbol } from "../../lib/island/wettersymbol";
+import type { Mond } from "../../lib/island/zeit";
+
+/** Mond mit dem aktuell beleuchteten Anteil (Ansicht von der Nordhalbkugel: zunehmend = rechts hell) */
+function mondSvg(mond: Mond, px: number): SVGSVGElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "-12 -12 24 24");
+  svg.setAttribute("width", String(px));
+  svg.setAttribute("height", String(px));
+  svg.setAttribute("data-mond", `${Math.round(mond.anteil * 100)}${mond.zunehmend ? "+" : "-"}`);
+  svg.style.flex = "none";
+  const teil = (tag: string, a: Record<string, string>) => {
+    const k = document.createElementNS(NS, tag);
+    for (const [n, w] of Object.entries(a)) k.setAttribute(n, w);
+    svg.append(k);
+  };
+  teil("circle", { r: "11", fill: "#34435f" });
+  const rx = (11 * Math.abs(1 - 2 * mond.anteil)).toFixed(2);
+  teil("path", { d: `M0,-11A11,11 0 0 1 0,11A${rx},11 0 0 ${mond.anteil > 0.5 ? 1 : 0} 0,-11Z`, fill: "#ffd95e", ...(mond.zunehmend ? {} : { transform: "scale(-1,1)" }) });
+  teil("circle", { r: "11", fill: "none", stroke: "#22304a", "stroke-width": "0.8" });
+  return svg;
+}
+
+/** Wettersymbol als Element; nachts tritt der Mond an die Stelle der Sonne */
+export function symbolElement(s: Wettersymbol, mond: Mond | null, px: number): HTMLElement {
+  const e = document.createElement("span");
+  e.style.cssText = "position:relative;display:inline-flex;align-items:center;line-height:1";
+  const klar = s.text === "wetter.sonnig", teils = s.text === "wetter.heiter" || s.text === "wetter.wolkig";
+  if (mond && (klar || teils)) {
+    e.append(mondSvg(mond, px));
+    if (teils) {
+      const w = document.createElement("span");
+      w.textContent = "☁️";
+      w.style.cssText = `position:absolute;right:${-px * 0.2}px;bottom:${-px * 0.15}px;font-size:${Math.round(px * (s.text === "wetter.wolkig" ? 0.8 : 0.55))}px;line-height:1`;
+      e.append(w);
+    }
+  } else e.append(mond && s.text === "wetter.regenLeicht" ? "🌧️" : s.emoji); // 🌦️ enthält eine Sonne
+  return e;
+}
 
 /** Kleiner Vulkan mit Lavaflamme; Farbe nach Magnitude */
 export function vulkanBild(farbe: string): ImageData {
@@ -31,7 +70,7 @@ const RAHMEN = ["#ffffff", "#f2c200", "#d93025"];
 const PUNKTE = ["", "#82c8ff", "#3278f0", "#8c32c8"];
 
 /** Marker: Symbol im Kreis (Rahmenfarbe = Gefahr), Windabzeichen, Niederschlagspunkte, Name und Temperatur */
-export function ortElement(name: string, s: Wettersymbol, tempText: string, titel: string): HTMLElement {
+export function ortElement(name: string, s: Wettersymbol, tempText: string, titel: string, mond: Mond | null = null): HTMLElement {
   const e = document.createElement("button");
   e.type = "button";
   e.title = titel;
@@ -40,7 +79,7 @@ export function ortElement(name: string, s: Wettersymbol, tempText: string, tite
   e.style.cssText = "background:none;border:0;padding:0;margin:0;outline-offset:2px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;font:600 11px system-ui,sans-serif;color:#0b1b2e";
   const kreis = document.createElement("div");
   kreis.style.cssText = `position:relative;width:46px;height:46px;border-radius:50%;background:#fff;border:3px solid ${s.gefahr ? RAHMEN[s.gefahr] : "#c6d6e6"};box-shadow:0 1px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:26px;line-height:1`;
-  kreis.textContent = s.emoji;
+  kreis.append(symbolElement(s, mond, 28));
   if (s.wind) {
     const w = document.createElement("span");
     w.textContent = s.wind === 2 ? "💨💨" : "💨";
