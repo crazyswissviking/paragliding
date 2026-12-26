@@ -1,6 +1,4 @@
-// Windstärke als Farbbild über dem Modellraster; die Karte legt es (in Web-Mercator) unter ihre Symbole.
-import type { WindRaster } from "../../lib/island/daten";
-
+// Windstärke als Farbbild über dem ganzen Kartengebiet; die Karte legt es (in Web-Mercator) unter ihre Symbole.
 // Gleiche Farben wie Partikel und Pfeile, stufenlos: [m/s, r, g, b, Deckkraft]
 const WIND: [number, number, number, number, number][] = [
   [0, 111, 211, 168, 0.14],
@@ -18,20 +16,20 @@ export function windFarbe(ms: number): [number, number, number, number] {
   return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f, a[4] + (b[4] - a[4]) * f];
 }
 
-const B = 240, H = 160, RAND = 0.08; // Bildgrösse; weicher Rand als Anteil
-const grenzen = (w: WindRaster) => ({ sued: w.lat0, nord: w.lat0 + (w.ny - 1) * w.dlat, west: w.lng0, ost: w.lng0 + (w.nx - 1) * w.dlng });
+const B = 420, H = 300, RAND = 0.03; // Bildgrösse; weicher Rand als Anteil
+export type Grenzen = { sued: number; nord: number; west: number; ost: number };
+export const rasterGrenzen = (w: { lat0: number; dlat: number; ny: number; lng0: number; dlng: number; nx: number }): Grenzen => ({ sued: w.lat0, nord: w.lat0 + (w.ny - 1) * w.dlat, west: w.lng0, ost: w.lng0 + (w.nx - 1) * w.dlng });
 const merkY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 
-export function windBildEcken(w: WindRaster): [[number, number], [number, number], [number, number], [number, number]] {
-  const g = grenzen(w);
+export function windBildEcken(g: Grenzen): [[number, number], [number, number], [number, number], [number, number]] {
   return [[g.west, g.nord], [g.ost, g.nord], [g.ost, g.sued], [g.west, g.sued]];
 }
 
-export function windBild(cv: HTMLCanvasElement, w: WindRaster, windAn: (lat: number, lng: number) => { u: number; v: number } | null): void {
+export function windBild(cv: HTMLCanvasElement, g: Grenzen, windAn: (lat: number, lng: number) => { u: number; v: number } | null): void {
   cv.width = B; cv.height = H;
   const ctx = cv.getContext("2d");
   if (!ctx) return;
-  const g = grenzen(w), oben = merkY(g.nord), unten = merkY(g.sued);
+  const oben = merkY(g.nord), unten = merkY(g.sued);
   const bild = ctx.createImageData(B, H);
   for (let y = 0; y < H; y++) {
     // Zeilen gleichmässig in Mercator, sonst verrutscht die Fläche nach Norden

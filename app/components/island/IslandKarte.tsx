@@ -16,9 +16,10 @@ import { GANZ_ISLAND, REGIONEN, regionBei, regionZoom, regionenFlaechen, regione
 import { aufSchritt, indexBei, istNacht, mondPhase, SCHRITTE_PRO_STUNDE, wertBei, zeitBei } from "../../lib/island/zeit";
 import { indexMap, mitPrognose, verlauf, type StationAnzeige, type Verlauf } from "../../lib/island/prognose";
 import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
-import { druckZentren, type DruckRaster } from "../../lib/island/druck";
+import { DRUCK_GITTER, druckZentren, grosswindBei, type DruckRaster } from "../../lib/island/druck";
+import { isobaren } from "../../lib/island/isobaren";
 import { flaecheZeichnen } from "./flaeche";
-import { windBild, windBildEcken } from "./windflaeche";
+import { rasterGrenzen, windBild, windBildEcken } from "./windflaeche";
 import { useT } from "../../lib/i18n/client";
 import { FORMAT_LOCALE, type Sprache } from "../../lib/i18n/sprachen";
 import { RICHTUNGEN } from "../../lib/i18n/texte";
@@ -50,6 +51,19 @@ export function windBei(w: WindRaster, t: number, lat: number, lng: number): { u
   const t0 = Math.floor(t + 1e-6), t1 = Math.min(t0 + 1, w.u.length - 1), at = Math.max(0, t - t0);
   const misch = (r: number[][]) => (at < 1e-6 || t0 === t1 ? f(r[t0]) : f(r[t0]) * (1 - at) + f(r[t1]) * at);
   return { u: misch(w.u), v: misch(w.v) };
+}
+
+// Wind für die ganze Karte: über Island das feine Raster, ringsum das grobe (DWD ICON), mit weichem Übergang
+function windUeberall(w: WindRaster, gross: DruckRaster | null, t: number, lat: number, lng: number): { u: number; v: number } | null {
+  const fein = windBei(w, t, lat, lng);
+  if (!gross) return fein;
+  const rand = fein ? Math.min(1, (lat - w.lat0) / 0.8, (w.lat0 + (w.ny - 1) * w.dlat - lat) / 0.8, (lng - w.lng0) / 1.6, (w.lng0 + (w.nx - 1) * w.dlng - lng) / 1.6) : 0;
+  if (fein && rand >= 1) return fein;
+  const i = indexBei(gross.zeiten, zeitBei(w.zeiten, t));
+  const grob = i < 0 ? null : grosswindBei(gross, i, lat, lng);
+  if (!fein || !grob) return fein ?? grob;
+  const a = Math.max(0, rand);
+  return { u: grob.u + (fein.u - grob.u) * a, v: grob.v + (fein.v - grob.v) * a };
 }
 
 function pfeilBild(hex: string): ImageData {
@@ -97,6 +111,8 @@ const startBildId = (richtungen: number[], status: number) => `sp-${START_FARBEN
 function webcamsGeoJson(cams: Webcam[]) {
   return { type: "FeatureCollection" as const, features: cams.map((c, i) => ({ type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [c.lng, c.lat] }, properties: { i } })) };
 }
+
+const BUCHSTABEN_ZEIGEN = false; // H/T vorerst ausgeblendet
 
 // Buchstabe H/T mit dem Finger oder der Maus verschieben
 function ziehbar(verschieben: (e: HTMLElement, dx: number, dy: number) => void): HTMLElement {
@@ -201,6 +217,7 @@ export default function IslandKarte() {
   const dunkelRef = useRef(true); // dunkle Partikel auf der Windfläche
   const flaecheCanvas = useRef<HTMLCanvasElement | null>(null); // Bild der Windfläche, wird als Kartenebene gezeigt
   const druckBox = useRef<HTMLDivElement>(null);
+  const druckRef = useRef<DruckRaster | null>(null);
   // Buchstaben H/T: je Zentrum ein bleibendes Element, das man verschieben kann (dx/dy in Pixeln)
   const druckSpuren = useRef<{ art: string; lat: number; lng: number; dx: number; dy: number; el: HTMLElement }[]>([]);
   const druckNeu = useRef<() => void>(() => {});
@@ -827,36 +844,58 @@ export default function IslandKarte() {
     });
   }, [bereit, wind, regenDaten, t, zeigeRegen]);
 
-  // Windstärke als Farbfläche (Kartenebene unter allen Symbolen); bei eingeschaltetem Regen aus, damit dieser lesbar bleibt
-  useEffect(() => {
-    const m = karte.current;
-    if (!m || !bereit || !wind) return;
-    const sichtbar = zeigeWind && !zeigeRegen;
-    if (!m.getLayer("windflaeche")) {
-      flaecheCanvas.current = document.createElement("canvas");
-      windBild(flaecheCanvas.current, wind, (lat, lng) => windBei(wind, t, lat, lng));
-      m.addSource("windflaeche", { type: "canvas", canvas: flaecheCanvas.current, coordinates: windBildEcken(wind), animate: false });
-      m.addLayer({ id: "windflaeche", type: "raster", source: "windflaeche", paint: { "raster-fade-duration": 0 } }, "warnungen-flaeche");
-    } else if (flaecheCanvas.current) windBild(flaecheCanvas.current, wind, (lat, lng) => windBei(wind, t, lat, lng));
-    const quelle = m.getSource("windflaeche") as CanvasSource | undefined;
-    quelle?.play(); // neues Bild hochladen
-    quelle?.pause();
-    m.setLayoutProperty("windflaeche", "visibility", sichtbar ? "visible" : "none");
-  }, [bereit, wind, t, zeigeWind, zeigeRegen]);
-
-  // Hoch- und Tiefdruck: grosse Buchstaben; liegt ein Zentrum ausserhalb, steht es mit Pfeil am Rand
+  // Luftdruck und Wind rund um Island (DWD ICON)
   const [druck, setDruck] = useState<DruckRaster | null>(null);
   useEffect(() => {
     let weg = false;
     fetch("/api/island/druck")
       .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<DruckRaster>; })
-      .then((d) => { if (!weg) setDruck(d); })
-      .catch(() => {}); // Zusatzinfo: ohne Luftdruck bleibt die Karte wie gehabt
+      .then((d) => { if (!weg) { druckRef.current = d; setDruck(d); } })
+      .catch(() => {}); // ohne diese Daten bleibt die Karte auf Island beschränkt
     return () => { weg = true; };
   }, []);
+
+  // Windstärke als Farbfläche (Kartenebene unter allen Symbolen); bei eingeschaltetem Regen aus, damit dieser lesbar bleibt
+  const flaecheGebiet = useRef("");
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit || !wind) return;
+    const g = rasterGrenzen(druck?.u ? DRUCK_GITTER : wind);
+    const cv = (flaecheCanvas.current ??= document.createElement("canvas"));
+    windBild(cv, g, (lat, lng) => windUeberall(wind, druck, t, lat, lng));
+    const gebiet = `${g.west},${g.sued},${g.ost},${g.nord}`;
+    if (!m.getLayer("windflaeche")) {
+      m.addSource("windflaeche", { type: "canvas", canvas: cv, coordinates: windBildEcken(g), animate: false });
+      m.addLayer({ id: "windflaeche", type: "raster", source: "windflaeche", paint: { "raster-fade-duration": 0 } }, m.getLayer("isobaren") ? "isobaren" : "warnungen-flaeche");
+    }
+    const quelle = m.getSource("windflaeche") as CanvasSource | undefined;
+    if (quelle && flaecheGebiet.current !== gebiet) { quelle.setCoordinates(windBildEcken(g)); flaecheGebiet.current = gebiet; }
+    quelle?.play(); // neues Bild hochladen
+    quelle?.pause();
+    m.setLayoutProperty("windflaeche", "visibility", zeigeWind && !zeigeRegen ? "visible" : "none");
+  }, [bereit, wind, druck, t, zeigeWind, zeigeRegen]);
+
+  // Isobaren wie auf der Karte des Wetterdienstes; beim Abspielen im Halbstunden-Takt, damit die Zahlen nicht flackern
+  const isoZeit = wind ? zeitBei(wind.zeiten, Math.round(t * 2) / 2) : "";
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit || !druck) return;
+    const i = indexBei(druck.zeiten, isoZeit);
+    const daten = {
+      type: "FeatureCollection" as const,
+      features: (i < 0 ? [] : isobaren(druck, i)).map((l) => ({ type: "Feature" as const, properties: { hpa: `${l.hpa}` }, geometry: { type: "LineString" as const, coordinates: l.punkte } })),
+    };
+    const quelle = m.getSource("isobaren") as GeoJSONSource | undefined;
+    if (quelle) { quelle.setData(daten); return; }
+    m.addSource("isobaren", { type: "geojson", data: daten, attribution: "DWD ICON (hPa)" });
+    m.addLayer({ id: "isobaren", type: "line", source: "isobaren", paint: { "line-color": "#22304a", "line-width": 1.2, "line-opacity": 0.6 } }, "warnungen-flaeche");
+    m.addLayer({ id: "isobaren-text", type: "symbol", source: "isobaren", layout: { "symbol-placement": "line", "text-field": ["get", "hpa"], "text-font": ["Noto Sans Bold"], "text-size": 11, "symbol-spacing": 260 }, paint: { "text-color": "#22304a", "text-halo-color": "#ffffff", "text-halo-width": 1.8 } }, "warnungen-flaeche");
+  }, [bereit, druck, isoZeit]);
+
+  // Hoch- und Tiefdruck: grosse Buchstaben; liegt ein Zentrum ausserhalb, steht es mit Pfeil am Rand
   useEffect(() => {
     const m = karte.current, box = druckBox.current;
-    if (!m || !box || !bereit || !druck || !wind) return;
+    if (!BUCHSTABEN_ZEIGEN || !m || !box || !bereit || !druck || !wind) return;
     const i = indexBei(druck.zeiten, zeitBei(wind.zeiten, t));
     const zentren = i < 0 ? [] : druckZentren(druck, i);
     // Zentren den bisherigen Buchstaben zuordnen, damit eine Verschiebung beim Abspielen erhalten bleibt
@@ -949,7 +988,7 @@ export default function IslandKarte() {
       for (let i = 0; i < ps.length; i++) {
         const p = ps[i];
         const ll = m.unproject([p.x, p.y]);
-        const wv = windBei(wr, tRef.current, ll.lat, ll.lng);
+        const wv = windUeberall(wr, druckRef.current, tRef.current, ll.lat, ll.lng);
         if (!wv || p.alter > p.leben) { ps[i] = neu(); continue; }
         const dx = wv.u * K, dy = -wv.v * K;
         const sp = Math.hypot(wv.u, wv.v);
