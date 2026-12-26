@@ -6,6 +6,7 @@ import Link from "next/link";
 import { NAV } from "../lib/seite";
 import { useT } from "../lib/i18n/client";
 import SpracheUmschalter from "./SpracheUmschalter";
+import Schriftzug from "./Schriftzug";
 
 export default function SiteNav() {
   const { t } = useT();
@@ -44,7 +45,7 @@ export default function SiteNav() {
         <Link href="/" onClick={() => setOffen(false)} style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "#fff" }} aria-label={t("nav.start")}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/vikingfly-logo-klein.webp" alt="" width={42} height={42} style={{ borderRadius: "50%", display: "block" }} />
-          <span style={{ fontWeight: 800, fontSize: 19, letterSpacing: 0.5, textShadow: "0 1px 8px rgba(0,0,0,0.5)" }}>VikingFly</span>
+          <span style={{ fontWeight: 800, fontSize: 19, letterSpacing: 0.5, textShadow: "0 1px 8px rgba(0,0,0,0.5)" }}><Schriftzug /></span>
         </Link>
 
         <ul className="vf-nav-desktop" style={{ display: "flex", gap: 6, listStyle: "none", margin: 0, padding: 0 }}>

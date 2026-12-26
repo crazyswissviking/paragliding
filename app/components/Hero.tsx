@@ -6,6 +6,7 @@ import { HERO } from "../lib/seite";
 import { useT } from "../lib/i18n/client";
 import { useMedia } from "../lib/useMedia";
 import HimmelAnimation from "./HimmelAnimation";
+import Schriftzug from "./Schriftzug";
 
 export default function Hero() {
   const { t } = useT();
@@ -85,8 +86,8 @@ export default function Hero() {
       <div style={{ position: "relative", zIndex: 2, textAlign: "center", padding: "90px 20px 70px", maxWidth: 900 }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/vikingfly-logo.webp" alt={t("hero.logoAlt")} width={132} height={132} style={{ width: "clamp(96px, 16vw, 132px)", height: "auto", borderRadius: "50%", boxShadow: "0 10px 40px rgba(0,0,0,0.5)", marginBottom: 18, display: "block", marginInline: "auto" }} />
-        <h1 style={{ margin: 0, fontSize: "clamp(42px, 9vw, 84px)", lineHeight: 1.02, fontWeight: 900, letterSpacing: 1, color: "#fff", textShadow: "0 3px 24px rgba(0,0,0,0.55)" }}>VikingFly</h1>
-        <p style={{ margin: "16px auto 30px", maxWidth: 640, fontSize: "clamp(17px, 3.2vw, 24px)", lineHeight: 1.4, color: "#f2f7fd", fontStyle: "italic", textShadow: "0 2px 14px rgba(0,0,0,0.65)" }}>{t("tagline")}</p>
+        <h1 style={{ margin: 0, fontSize: "clamp(42px, 9vw, 84px)", lineHeight: 1.02, fontWeight: 900, letterSpacing: 1, color: "#fff", textShadow: "0 3px 24px rgba(0,0,0,0.55)" }}><Schriftzug /></h1>
+        <p style={{ margin: "26px auto 30px", maxWidth: 640, fontSize: "clamp(17px, 3.2vw, 24px)", lineHeight: 1.4, color: "#f2f7fd", fontStyle: "italic", textShadow: "0 2px 14px rgba(0,0,0,0.65)" }}>{t("tagline")}</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "center" }}>
           <Link className="vf-knopf" href="/hikeandfly">{t("hero.hikeandfly")}</Link>
           <Link className="vf-knopf vf-knopf-hell" href="/island">{t("hero.island")}</Link>

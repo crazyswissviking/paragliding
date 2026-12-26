@@ -9,6 +9,7 @@
   --vf-gedaempft: #9db2cc;
   --vf-gold: #e3a72f;
   --vf-himmel: #6cb8ff;
+  --vf-island: #5cb8f2; /* Gletscherblau */
 }
 
 html { scroll-behavior: smooth; }

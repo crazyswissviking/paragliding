@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { NAV } from "../lib/seite";
 import { holeT } from "../lib/i18n/server";
+import Schriftzug from "./Schriftzug";
 
 const ADMIN: [string, string][] = [
   ["Events", "/admin/termine"],
@@ -23,7 +24,7 @@ export default async function SiteFooter() {
           <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#fff", fontWeight: 800, fontSize: 18 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/vikingfly-logo-klein.webp" alt="" width={40} height={40} style={{ borderRadius: "50%" }} />
-            VikingFly
+            <Schriftzug />
           </div>
           <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.6, fontStyle: "italic" }}>{t("tagline")}</p>
           <div style={{ marginTop: 18 }}>
