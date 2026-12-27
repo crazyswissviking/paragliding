@@ -832,6 +832,8 @@ export default function IslandKarte() {
   // und alle 10 Minuten bzw. beim Zurückkehren zur Seite werden die Daten neu geholt.
   const startWert = useRef(0);
   useEffect(() => { startWert.current = start; }, [start]);
+  const fehlerRef = useRef<TextSchluessel[]>([]);
+  useEffect(() => { fehlerRef.current = fehler; }, [fehler]);
   useEffect(() => {
     let weg = false, zuletzt = Date.now();
     const hol = async <T,>(url: string): Promise<T | null> => {
@@ -856,6 +858,10 @@ export default function IslandKarte() {
         hol<{ beben: Erdbeben[] }>("/api/island/erdbeben"), hol<{ abgerufen: string; warnungen: Warnung[] }>("/api/island/warnungen"), hol<DruckRaster>("/api/island/druck"), hol<StationsPrognose>("/api/island/stationsprognose"),
       ]);
       if (weg) return;
+      // Was wieder lädt, verschwindet aus der Fehlermeldung
+      const wieder: [unknown, TextSchluessel][] = [[w, "karte.quelleWind"], [s, "karte.quelleStationen"], [rg, "karte.quelleRegen"], [og, "karte.quelleOrte"], [eb, "karte.quelleErdbeben"], [sp, "karte.quelleStationsprognose"]];
+      setFehler((alt) => alt.filter((k) => !wieder.some(([d, q]) => d && q === k)));
+      if (fehlerRef.current.includes("karte.quelleWebcams")) void hol<Webcam[]>("/api/island/webcams").then((c) => { if (c && !weg) { setWebcams(c); setFehler((alt) => alt.filter((k) => k !== "karte.quelleWebcams")); } });
       // Was gerade nicht lädt, bleibt auf dem letzten Stand
       if (s) setStationen(s);
       if (rg) setRegenDaten(rg);
@@ -868,7 +874,8 @@ export default function IslandKarte() {
     };
     const pruefen = () => {
       if (document.hidden) return;
-      if (Date.now() - zuletzt >= 10 * 60_000) void laden();
+      // Fehlt etwas, schon nach einer Minute nochmals versuchen, sonst alle 10 Minuten
+      if (Date.now() - zuletzt >= (fehlerRef.current.length ? 55_000 : 10 * 60_000)) void laden();
       else if (windRef.current) jetztSetzen(windRef.current);
     };
     const id = setInterval(pruefen, 60_000);
