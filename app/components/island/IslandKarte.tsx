@@ -203,6 +203,7 @@ const RAND_CSS = `
 .ik-versteckt .maplibregl-ctrl-top-right{display:none}`;
 const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo bei 1×
 const TEMPI = [0.5, 1, 2, 4];
+const MENUE_STIL: React.CSSProperties = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, width: "min(340px, 100%)", flexBasis: "100%", maxHeight: "60dvh", overflowY: "auto", padding: 8, background: "rgba(255,255,255,0.96)", borderRadius: 16, boxShadow: "0 6px 24px rgba(0,0,0,0.3)" };
 const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1200px)";
 
 export default function IslandKarte() {
@@ -349,7 +350,7 @@ export default function IslandKarte() {
   const vollbild = echtVollbild || notVollbild;
   // Smartphone: Karte startet im Vollbild (Seitenersatz, echtes Vollbild braucht einen Fingertipp) und ohne Schaltflächen
   useEffect(() => {
-    const startSmartphone = () => { setMenueOffen(false); setNotVollbild(true); };
+    const startSmartphone = () => { setMenueOffen(false); setNotVollbild(true); setZeigeZeit(false); };
     if (window.matchMedia(HANDY).matches) startSmartphone();
   }, []);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
@@ -650,8 +651,8 @@ export default function IslandKarte() {
     if (!m) return;
     setRegion(id);
     const eng = (box.current?.clientWidth ?? 800) < 620;
-    const unten = !versteckt && wind && (zeigeZeit || zeigeLegende) ? 150 : 50;
-    m.fitBounds(id === "ganz" ? GANZ_ISLAND : regionZoom(id), { padding: { top: versteckt ? 70 : eng ? 130 : 80, bottom: unten, left: 20, right: 20 }, maxZoom: 9, duration: 900 });
+    const unten = wind && (zeigeZeit || zeigeLegende) ? 150 : 50;
+    m.fitBounds(id === "ganz" ? GANZ_ISLAND : regionZoom(id), { padding: { top: schmal ? 70 : eng ? 130 : 80, bottom: unten, left: 20, right: 20 }, maxZoom: 9, duration: 900 });
   };
   useEffect(() => {
     regionRef.current = (id, zoom) => {
@@ -826,6 +827,61 @@ export default function IslandKarte() {
     (m.getSource("startplaetze") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
   }, [bereit, startplaetze, stationen, wind, t, start, zeigeStart]);
 
+  const [druck, setDruck] = useState<DruckRaster | null>(null);
+  // Laufend aktuell halten (wichtig am Handy, wo die Seite oft stundenlang offen bleibt): «Jetzt» läuft mit,
+  // und alle 10 Minuten bzw. beim Zurückkehren zur Seite werden die Daten neu geholt.
+  const startWert = useRef(0);
+  useEffect(() => { startWert.current = start; }, [start]);
+  useEffect(() => {
+    let weg = false, zuletzt = Date.now();
+    const hol = async <T,>(url: string): Promise<T | null> => {
+      try { const r = await fetch(url); return r.ok ? ((await r.json()) as T) : null; } catch { return null; }
+    };
+    // Neue Winddaten können an einem anderen Tag beginnen: die gewählte Stunde über die Uhrzeit mitnehmen
+    const jetztSetzen = (neu: WindRaster) => {
+      const alt = windRef.current;
+      const ab = aufSchritt(Math.max(0, indexBei(neu.zeiten, new Date().toISOString().slice(0, 16))));
+      const warJetzt = Math.abs(tRef.current - startWert.current) < 1e-6;
+      const gewaehlt = warJetzt || !alt ? ab : indexBei(neu.zeiten, zeitBei(alt.zeiten, tRef.current));
+      startWert.current = ab;
+      tRef.current = Math.max(ab, gewaehlt);
+      windRef.current = neu;
+      setStart(ab);
+      setT(tRef.current);
+    };
+    const laden = async () => {
+      zuletzt = Date.now();
+      const [w, s, rg, og, eb, wa, dr, sp] = await Promise.all([
+        hol<WindRaster>("/api/island/wind"), hol<Station[]>("/api/island/stationen"), hol<RegenRaster>("/api/island/regen"), hol<OrtePrognose>("/api/island/orte"),
+        hol<{ beben: Erdbeben[] }>("/api/island/erdbeben"), hol<{ abgerufen: string; warnungen: Warnung[] }>("/api/island/warnungen"), hol<DruckRaster>("/api/island/druck"), hol<StationsPrognose>("/api/island/stationsprognose"),
+      ]);
+      if (weg) return;
+      // Was gerade nicht lädt, bleibt auf dem letzten Stand
+      if (s) setStationen(s);
+      if (rg) setRegenDaten(rg);
+      if (og) { orteRef.current = og; setOrteDaten(og); }
+      if (eb) setBebenDaten(eb.beben);
+      if (wa) { setWarnDaten(wa); setWarnStatus("ok"); }
+      if (dr) { druckRef.current = dr; setDruck(dr); }
+      if (sp) { prognoseRef.current = { p: sp, idx: indexMap(sp) }; setPrognose(sp); }
+      if (w) { jetztSetzen(w); setWind(w); }
+    };
+    const pruefen = () => {
+      if (document.hidden) return;
+      if (Date.now() - zuletzt >= 10 * 60_000) void laden();
+      else if (windRef.current) jetztSetzen(windRef.current);
+    };
+    const id = setInterval(pruefen, 60_000);
+    document.addEventListener("visibilitychange", pruefen);
+    window.addEventListener("pageshow", pruefen);
+    return () => {
+      weg = true;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", pruefen);
+      window.removeEventListener("pageshow", pruefen);
+    };
+  }, []);
+
   // Stationsprognose: immer eingeschaltet, bei «Jetzt» gelten die Messwerte (vom Server 3 Stunden zwischengespeichert)
   useEffect(() => {
     let weg = false;
@@ -862,7 +918,6 @@ export default function IslandKarte() {
   }, [bereit, wind, regenDaten, t, zeigeRegen]);
 
   // Luftdruck und Wind rund um Island (DWD ICON)
-  const [druck, setDruck] = useState<DruckRaster | null>(null);
   useEffect(() => {
     let weg = false;
     fetch("/api/island/druck")
@@ -1117,22 +1172,22 @@ export default function IslandKarte() {
       {wetterkarten && <Wetterkarten {...wetterkarten} tx={tx} schliessen={() => setWetterkarten(null)} />}
       <div ref={druckBox} aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }} />
 
-      <div style={{ position: "absolute", top: "calc(10px + var(--s-t))", left: "calc(10px + var(--s-l))", display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px - var(--s-l) - var(--s-r))" }}>
+      <div style={{ position: "absolute", zIndex: schmal && menueOffen ? 3 : undefined, top: "calc(10px + var(--s-t))", left: "calc(10px + var(--s-l))", display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px - var(--s-l) - var(--s-r))" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {schmal && (
-          <button type="button" style={knopf(false)} aria-expanded={menueOffen} onClick={() => setMenueOffen((v) => !v)}>{menueOffen ? tx("karte.menueAus") : tx("karte.menueAn")}</button>
+          <button type="button" style={knopf(false)} aria-expanded={menueOffen} aria-controls="ik-menue" onClick={() => setMenueOffen((v) => !v)}>{menueOffen ? tx("karte.menueAus") : tx("karte.menueAn")}</button>
         )}
         {wind && letzteStunde > start && (
           <button type="button" style={knopf(spielt)} onClick={() => setSpielt((v) => !v)}>{spielt ? tx("karte.pause") : tx("karte.abspielen")}</button>
         )}
         <button type="button" style={knopf(false)} onClick={() => { selbstBewegt.current = true; regionWaehlen("ganz"); }}>{tx("region.ganz")}</button>
-        {!versteckt && (
-          <button type="button" style={knopf(false)} onClick={() => { const m = karte.current; if (!m) return; setSpielt(false); const c = m.getCenter(); setWetterkarten({ lat: c.lat, lng: c.lng, zoom: Math.max(3, Math.min(11, Math.round(m.getZoom()))) }); }}>{tx("karte.wetterkarten")}</button>
-        )}
-        {wind && (spielt || t !== start) && ((versteckt && !zeigeVorschau) || !zeigeZeit) && (
+        {wind && (spielt || t !== start) && !zeigeZeit && (
           <button type="button" style={{ ...knopf(false), fontVariantNumeric: "tabular-nums" }} title={tx("karte.zurueckJetzt")} aria-label={`${jetztLabel}, ${tx("karte.zurueckJetzt")}`} onClick={() => { setSpielt(false); setT(start); }}>🕒 {jetztLabel} ✕</button>
         )}
-        {!versteckt && (<>
+        {!versteckt && (
+        // Am Handy ein aufklappbares Menü, sonst stehen die Knöpfe nebeneinander
+        <div id="ik-menue" style={schmal ? MENUE_STIL : { display: "contents" }} onClick={(e) => { if (schmal && (e.target as HTMLElement).closest("button")) setMenueOffen(false); }}>
+        <button type="button" style={knopf(false)} onClick={() => { const m = karte.current; if (!m) return; setSpielt(false); const c = m.getCenter(); setWetterkarten({ lat: c.lat, lng: c.lng, zoom: Math.max(3, Math.min(11, Math.round(m.getZoom()))) }); }}>{tx("karte.wetterkarten")}</button>
         <button type="button" style={knopf(standortAn)} aria-pressed={standortAn} onClick={() => { standortVonHand.current = true; setStandortStatus(""); setStandortAn((v) => !v); }}>{tx("karte.standort")}{standortStatus === "sucht" ? " …" : ""}</button>
         <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
         {regenDaten && (
@@ -1165,20 +1220,21 @@ export default function IslandKarte() {
         <button type="button" style={knopf(zeigeLegende)} aria-pressed={zeigeLegende} onClick={() => setZeigeLegende((v) => !v)}>{tx("karte.legendeKnopf")}</button>
         <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
         <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
-        </>)}
+        </div>
+        )}
       </div>
       {(standortStatus === "verweigert" || standortStatus === "ausserhalb" || standortStatus === "fehler") && (
         <div role="status" style={{ alignSelf: "flex-start", maxWidth: "100%", background: "#fff3e0", color: "#7a4300", border: "1px solid #f0c27a", borderRadius: 12, padding: "5px 10px", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 4px rgba(0,0,0,.2)" }}>
           📍 {tx(standortStatus === "verweigert" ? "karte.standortVerweigert" : standortStatus === "ausserhalb" ? "karte.standortAusserhalb" : "karte.standortFehler")}
         </div>
       )}
-      {(!versteckt || (warnDaten?.warnungen.length ?? 0) > 0) && (
+      {(!schmal || (warnDaten?.warnungen.length ?? 0) > 0) && (
       <WarnBanner status={warnStatus} daten={warnDaten} offen={warnOffen} setOffen={setWarnOffen} sprache={sprache} tx={tx} />
       )}
       </div>
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
-      {(!versteckt || zeigeVorschau) && (!wind || zeigeZeit || zeigeLegende) && (
+      {(!wind || zeigeZeit || zeigeLegende) && (
       <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", marginInline: "auto", width: zeigeVorschau ? "max(50%, min(540px, 100% - 20px - var(--s-l) - var(--s-r)))" : "max(50%, min(300px, 100% - 20px - var(--s-l) - var(--s-r)))", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
         {wind && zeigeZeit ? (
           <>
