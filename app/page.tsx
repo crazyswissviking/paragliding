@@ -5,6 +5,7 @@ import { KartenBild, Sektion } from "./components/start/Bausteine";
 import NewsListe, { type NewsEintrag } from "./components/start/NewsListe";
 import { ersteUrl, klein, ladeBerichte, ladeEvents, ladeTouren, textZuHtml } from "./lib/inhalt";
 import { supabase } from "./supabase";
+import { eigenesVideo, HERO_SCHLUESSEL } from "./lib/heroVideo";
 import { holeT } from "./lib/i18n/server";
 import type { TextSchluessel } from "./lib/i18n/uebersetzen";
 
@@ -20,6 +21,15 @@ async function ladeNews(): Promise<NewsEintrag[]> {
     }));
   } catch {
     return [];
+  }
+}
+
+async function ladeHeroVideo() {
+  try {
+    const { data } = await supabase.from("einstellungen").select("wert").eq("schluessel", HERO_SCHLUESSEL).maybeSingle();
+    return eigenesVideo(data?.wert as string | undefined);
+  } catch {
+    return null;
   }
 }
 
@@ -39,14 +49,14 @@ const ISLAND: { symbol: string; titel: TextSchluessel; text: TextSchluessel }[] 
 
 export default async function Startseite() {
   const { t } = await holeT();
-  const [touren, events, berichte, news] = await Promise.all([ladeTouren(3), ladeEvents(), ladeBerichte(3), ladeNews()]);
+  const [touren, events, berichte, news, video] = await Promise.all([ladeTouren(3), ladeEvents(), ladeBerichte(3), ladeNews(), ladeHeroVideo()]);
   const kommende = events.filter((e) => !e.vorbei).slice(0, 3);
   const rueckblick = events.filter((e) => e.vorbei).slice(-3).reverse();
   const eventsZeigen = kommende.length ? kommende : rueckblick;
 
   return (
     <main>
-      <Hero />
+      <Hero eigenes={video} />
       <div id="inhalt" />
 
       <Sektion id="hikeandfly" klasse="vf-band-dunkel" ueber="Hike & Fly" titel={t("home.hike.titel")} lead={t("home.hike.lead")} link={{ href: "/hikeandfly", text: t("home.hike.link") }}>
