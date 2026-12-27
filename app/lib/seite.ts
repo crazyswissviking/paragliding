@@ -13,7 +13,7 @@ export const HERO: {
   poster: string | null;
 } = {
   videos: [
-    { gross: "/hero/island.mp4", mobil: "/hero/island-mobil.mp4" },
+    { gross: "/hero/island-hd.mp4", mobil: "/hero/island-mobil.mp4" },
   ],
   modus: "reihenfolge",
   poster: "/hero/island-poster.jpg",
