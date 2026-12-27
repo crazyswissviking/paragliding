@@ -16,7 +16,7 @@ export function windFarbe(ms: number): [number, number, number, number] {
   return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f, a[4] + (b[4] - a[4]) * f];
 }
 
-const B = 420, H = 300, RAND = 0.03; // Bildgrösse; weicher Rand als Anteil
+const B = 210, H = 150, RAND = 0.03; // Bildgrösse; weicher Rand als Anteil
 export type Grenzen = { sued: number; nord: number; west: number; ost: number };
 export const rasterGrenzen = (w: { lat0: number; dlat: number; ny: number; lng0: number; dlng: number; nx: number }): Grenzen => ({ sued: w.lat0, nord: w.lat0 + (w.ny - 1) * w.dlat, west: w.lng0, ost: w.lng0 + (w.nx - 1) * w.dlng });
 const merkY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));

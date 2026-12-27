@@ -283,7 +283,7 @@ export type OrtPrognose = {
 export type OrtePrognose = { abgerufen: string; zeiten: string[]; orte: OrtPrognose[] };
 export function orteUrl(orte: Ort[]): string {
   const r = (x: number) => Math.round(x * 1000) / 1000;
-  return `https://api.open-meteo.com/v1/forecast?latitude=${orte.map((o) => r(o.lat)).join(",")}&longitude=${orte.map((o) => r(o.lng)).join(",")}&hourly=weather_code,temperature_2m,precipitation,snowfall,cloud_cover,wind_speed_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=2&timezone=GMT`;
+  return `https://api.open-meteo.com/v1/forecast?latitude=${orte.map((o) => r(o.lat)).join(",")}&longitude=${orte.map((o) => r(o.lng)).join(",")}&hourly=weather_code,temperature_2m,precipitation,snowfall,cloud_cover,wind_speed_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=3&timezone=GMT`;
 }
 type OmOrt = { hourly?: Record<string, (number | null)[] | string[] | undefined> };
 export function parseOrte(orte: Ort[], roh: unknown, abgerufen = new Date().toISOString()): OrtePrognose {
