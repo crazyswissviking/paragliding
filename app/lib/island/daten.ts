@@ -2,6 +2,7 @@
 // Quellen: Open-Meteo (https://open-meteo.com), Vegagerðin / Icelandic Road and Coastal Administration (https://gagnaveita.vegagerdin.is),
 // Veðurstofa Íslands / Icelandic Met Office (https://api.vedur.is/weather, offene Daten, Namensnennung)
 
+import { unstable_cache } from "next/cache";
 import { druckUrl, parseDruck } from "./druck";
 import { ORTE, type Ort } from "./orte";
 import { capLinks, parseCap, type Warnung } from "./cap";
@@ -200,13 +201,25 @@ export function parseWebcams(roh: unknown): Webcam[] {
   return [...map.values()];
 }
 
-const holen = (url: string, accept = "application/json") =>
-  fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20000), headers: { Accept: accept, "User-Agent": "vikingfly.ch (Island-Karte)" } });
+const holen = (url: string, accept = "application/json", zeit = 20000) =>
+  fetch(url, { cache: "no-store", signal: AbortSignal.timeout(zeit), headers: { Accept: accept, "User-Agent": "vikingfly.ch (Island-Karte)" } });
 
+// Zwei Versuche: ein Aussetzer (keine Antwort, Serverfehler) soll nicht gleich zur Fehlermeldung führen.
+// Die Zeiten sind so gewählt, dass beide innerhalb der 30 Sekunden der Schnittstellen Platz haben.
 async function json(url: string): Promise<unknown> {
-  const res = await holen(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status} für ${new URL(url).host}`);
-  return res.json();
+  for (let versuch = 1; ; versuch++) {
+    let res: Response;
+    try {
+      res = await holen(url, "application/json", 12000);
+      if (res.ok) return await res.json();
+    } catch (err) {
+      if (versuch >= 2) throw err;
+      continue;
+    }
+    // Bei «zu viele Anfragen» und anderen 4xx hilft sofortiges Nachfragen nicht
+    if (versuch >= 2 || res.status < 500) throw new Error(`HTTP ${res.status} für ${new URL(url).host}`);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
 }
 
 const speicher = new Map<string, { zeit: number; wert: unknown }>();
@@ -223,8 +236,15 @@ async function zwischen<T>(schluessel: string, maxAlterMs: number, lade: () => P
   }
 }
 
-export const ladeRegen = () => zwischen("regen", 3 * 3600_000, async () => parseRegen(await Promise.all(regenUrls().map((u) => json(u)))));
-export const ladeWind = () => zwischen("wind", 2 * 3600_000, async () => parseWind(await json(windUrl())));
+// Prognosen zusätzlich im dauerhaften Zwischenspeicher von Next/Vercel: er übersteht neue Deployments.
+// Ist ein Eintrag zu alt, wird er noch geliefert und im Hintergrund erneuert; scheitert das, bleibt der alte stehen.
+// Bei geänderter Form der Daten die Versionsnummer erhöhen.
+function dauerhaft<T>(schluessel: string, maxAlterMs: number, lade: () => Promise<T>): Promise<T> {
+  return zwischen(schluessel, 5 * 60_000, unstable_cache(lade, ["island", schluessel, "v1"], { revalidate: maxAlterMs / 1000 }));
+}
+
+export const ladeRegen = () => dauerhaft("regen", 3 * 3600_000, async () => parseRegen(await Promise.all(regenUrls().map((u) => json(u)))));
+export const ladeWind = () => dauerhaft("wind", 2 * 3600_000, async () => parseWind(await json(windUrl())));
 const ladeVegagerdin = () => zwischen("stationen-vg", 5 * 60_000, async () => parseStationen(await json("https://gagnaveita.vegagerdin.is/api/vedur2014_1")));
 const ladeStationsliste = () => zwischen("stationsliste-vedur", 24 * 3600_000, () => json(VEDUR_STATIONEN_URL));
 const ladeWetteramt = () => zwischen("stationen-vedur", 10 * 60_000, async () => parseWetteramt(await ladeStationsliste(), await json(VEDUR_MESSUNGEN_URL)));
@@ -270,7 +290,7 @@ export function parseStationsprognose(ids: number[], bloecke: unknown[], abgeruf
     g: liste.map((e) => zahlen(e.hourly?.wind_gusts_10m, 1)),
   };
 }
-export const ladeStationsprognose = () => zwischen("stationsprognose", 3 * 3600_000, async () => {
+export const ladeStationsprognose = () => dauerhaft("stationsprognose", 3 * 3600_000, async () => {
   const st = (await ladeStationen()).slice().sort((a, b) => a.id - b.id);
   return parseStationsprognose(st.map((s) => s.id), await Promise.all(prognoseUrls(st).map((u) => json(u))));
 });
@@ -304,10 +324,10 @@ export function parseOrte(orte: Ort[], roh: unknown, abgerufen = new Date().toIS
     })),
   };
 }
-export const ladeOrte = () => zwischen("orte", 3 * 3600_000, async () => parseOrte(ORTE, await json(orteUrl(ORTE))));
+export const ladeOrte = () => dauerhaft("orte", 3 * 3600_000, async () => parseOrte(ORTE, await json(orteUrl(ORTE))));
 
 // --- Luftdruck für die Hoch- und Tiefdruckzentren (Open-Meteo, 3 Stunden zwischengespeichert) ---
-export const ladeDruck = () => zwischen("druck", 3 * 3600_000, async () => parseDruck(await json(druckUrl())));
+export const ladeDruck = () => dauerhaft("druck", 3 * 3600_000, async () => parseDruck(await json(druckUrl())));
 
 // --- Erdbeben (Quakes-API der Veðurstofa Íslands, letzte 7 Tage, ab M 3) ---
 export const ladeErdbeben = () => zwischen("erdbeben", 5 * 60_000, async () => {
