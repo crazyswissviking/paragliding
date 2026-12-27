@@ -1,14 +1,15 @@
 "use client";
 // Kopfbereich der Startseite: Drohnenvideo als Hintergrund (stumm, Schleife), sonst erzeugte Wolken-/Wind-Animation.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { HERO } from "../lib/seite";
+import type { EigenesVideo } from "../lib/heroVideo";
 import { useT } from "../lib/i18n/client";
 import { useMedia } from "../lib/useMedia";
 import HimmelAnimation from "./HimmelAnimation";
 import Schriftzug from "./Schriftzug";
 
-export default function Hero() {
+export default function Hero({ eigenes = null }: { eigenes?: EigenesVideo | null }) {
   const { t } = useT();
   const wenigBewegung = useMedia("(prefers-reduced-motion: reduce)");
   const handy = useMedia("(max-width: 700px)");
@@ -18,9 +19,21 @@ export default function Hero() {
   const [start] = useState(() => Math.random()); // nur für Modus «zufall»
   const [schritt, setSchritt] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
+  // Eigenes Video aus dem Admin; lässt es sich nicht abspielen, gelten die Videos aus lib/seite.ts
+  const [eigenesKaputt, setEigenesKaputt] = useState(false);
+  const eigen = eigenes && !eigenesKaputt ? eigenes : null;
+  const konf = eigen ? { videos: [eigen], modus: "reihenfolge" as const, poster: eigen.poster } : HERO;
+  // Scheitert das Laden schon bevor die Seite reagiert, kommt kein onError mehr an: nach dem Start nachsehen
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!eigenes || !v) return;
+    const pruefen = () => { if (v.error || v.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) setEigenesKaputt(true); };
+    const id = setTimeout(pruefen, 1500);
+    return () => clearTimeout(id);
+  }, [eigenes]);
 
-  const n = HERO.videos.length;
-  const zufall = HERO.modus === "zufall" && n > 1;
+  const n = konf.videos.length;
+  const zufall = konf.modus === "zufall" && n > 1;
   // Reihenfolge der Wiedergabe: fest oder (nach dem Laden im Browser) gemischt ab Zufallsstart.
   const folge = useMemo(() => {
     const idx = Array.from({ length: n }, (_, i) => i);
@@ -35,7 +48,7 @@ export default function Hero() {
   const brauchbar = folge.filter((i) => !fehlerListe.includes(i));
   const aktuell = brauchbar.length ? brauchbar[schritt % brauchbar.length] : -1;
   const naechster = brauchbar.length > 1 ? brauchbar[(schritt + 1) % brauchbar.length] : -1;
-  const waehle = (i: number) => (i < 0 ? null : handy && HERO.videos[i].mobil ? HERO.videos[i].mobil! : HERO.videos[i].gross);
+  const waehle = (i: number) => (i < 0 ? null : handy && konf.videos[i].mobil ? konf.videos[i].mobil! : konf.videos[i].gross);
   const quelle = waehle(aktuell);
   const vorlauf = waehle(naechster);
   // im Zufallsmodus erst im Browser starten, damit Server und Browser dasselbe darstellen
@@ -60,22 +73,22 @@ export default function Hero() {
             ref={videoRef}
             key={quelle}
             src={quelle ?? undefined}
-            poster={HERO.poster ?? undefined}
+            poster={konf.poster ?? undefined}
             autoPlay
             muted
             loop={brauchbar.length <= 1}
             playsInline
             preload="auto"
             onEnded={() => setSchritt((s) => s + 1)}
-            onError={() => setFehlerListe((l) => (l.includes(aktuell) ? l : [...l, aktuell]))}
+            onError={() => (eigen ? setEigenesKaputt(true) : setFehlerListe((l) => (l.includes(aktuell) ? l : [...l, aktuell])))}
             aria-hidden="true"
             style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
           />
           {vorlauf && <link rel="preload" as="video" href={vorlauf} />}
         </>
-      ) : wenigBewegung && HERO.poster ? (
+      ) : wenigBewegung && konf.poster ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={HERO.poster} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+        <img src={konf.poster} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
       ) : (
         <HimmelAnimation ruhig={wenigBewegung} />
       )}
