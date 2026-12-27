@@ -19,6 +19,7 @@ import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
 import { DRUCK_GITTER, druckZentren, grosswindBei, type DruckRaster } from "../../lib/island/druck";
 import { isobaren } from "../../lib/island/isobaren";
 import { flaecheZeichnen } from "./flaeche";
+import Prognoseleiste from "./Prognoseleiste";
 import { rasterGrenzen, windBild, windBildEcken } from "./windflaeche";
 import { useT } from "../../lib/i18n/client";
 import { FORMAT_LOCALE, type Sprache } from "../../lib/i18n/sprachen";
@@ -200,7 +201,8 @@ const RAND_CSS = `
 .ik-karte .maplibregl-ctrl-top-right,.ik-karte .maplibregl-ctrl-bottom-right{right:var(--s-r)}
 .ik-karte .maplibregl-popup{z-index:1} /* über den Windpartikeln */
 .ik-versteckt .maplibregl-ctrl-top-right{display:none}`;
-const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo
+const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo bei 1×
+const TEMPI = [0.5, 1, 2, 4];
 const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1200px)";
 
 export default function IslandKarte() {
@@ -320,12 +322,27 @@ export default function IslandKarte() {
   const [zeigeZeit, setZeigeZeit] = useState(true);
   // Vorhersage abspielen (erst auf Knopfdruck, die Daten sind dann schon geladen): in 5-Minuten-Schritten, am Ende wieder von vorne
   const [spielt, setSpielt] = useState(false);
+  const [tempo, setTempo] = useState(1);
+  // Wetterprognose über der Zeitleiste
+  const [zeigeVorschau, setZeigeVorschau] = useState(false);
+  const [vorschauOrt, setVorschauOrt] = useState(""); // "" = Ort an der Kartenmitte
+  const [mitte, setMitte] = useState({ lat: 64.1466, lng: -21.9426 });
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit || !zeigeVorschau) return;
+    const f = () => { const c = m.getCenter(); setMitte({ lat: c.lat, lng: c.lng }); };
+    f();
+    m.on("moveend", f);
+    return () => { m.off("moveend", f); };
+  }, [bereit, zeigeVorschau]);
   const letzteStunde = wind ? wind.zeiten.length - 1 : 0;
   useEffect(() => {
     if (!spielt || letzteStunde <= start) return;
-    const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde - 1e-6 ? start : Math.min(letzteStunde, aufSchritt(x + 1 / SCHRITTE_PRO_STUNDE)))); }, MS_PRO_STUNDE / SCHRITTE_PRO_STUNDE);
+    // Schneller = grössere Schritte (nicht häufiger zeichnen), langsamer = längere Pausen
+    const schritt = Math.max(1, tempo) / SCHRITTE_PRO_STUNDE;
+    const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde - 1e-6 ? start : Math.min(letzteStunde, aufSchritt(x + schritt)))); }, MS_PRO_STUNDE / SCHRITTE_PRO_STUNDE / Math.min(1, tempo));
     return () => clearInterval(id);
-  }, [spielt, start, letzteStunde]);
+  }, [spielt, start, letzteStunde, tempo]);
   const [zeigeLegende, setZeigeLegende] = useState(false);
   const [echtVollbild, setVollbild] = useState(false); // Browser-Vollbild (Fullscreen API)
   const [notVollbild, setNotVollbild] = useState(false); // Ersatz, wenn der Browser (z. B. iPhone) kein Element-Vollbild kann
@@ -1112,7 +1129,7 @@ export default function IslandKarte() {
         {!versteckt && (
           <button type="button" style={knopf(false)} onClick={() => { const m = karte.current; if (!m) return; setSpielt(false); const c = m.getCenter(); setWetterkarten({ lat: c.lat, lng: c.lng, zoom: Math.max(3, Math.min(11, Math.round(m.getZoom()))) }); }}>{tx("karte.wetterkarten")}</button>
         )}
-        {wind && (spielt || t !== start) && (versteckt || !zeigeZeit) && (
+        {wind && (spielt || t !== start) && ((versteckt && !zeigeVorschau) || !zeigeZeit) && (
           <button type="button" style={{ ...knopf(false), fontVariantNumeric: "tabular-nums" }} title={tx("karte.zurueckJetzt")} aria-label={`${jetztLabel}, ${tx("karte.zurueckJetzt")}`} onClick={() => { setSpielt(false); setT(start); }}>🕒 {jetztLabel} ✕</button>
         )}
         {!versteckt && (<>
@@ -1132,12 +1149,19 @@ export default function IslandKarte() {
           aria-pressed={zeigeZeit}
           onClick={() => {
             // Beim Ausblenden zurück auf «jetzt», damit die Karte nicht auf einer alten Stunde stehen bleibt.
-            if (zeigeZeit) { setSpielt(false); setT(start); }
+            if (zeigeZeit) { setSpielt(false); setT(start); setZeigeVorschau(false); }
             setZeigeZeit((v) => !v);
           }}
         >
           {tx("karte.zeitleiste")}
         </button>
+        {orteDaten && wind && (
+          <button type="button" style={knopf(zeigeVorschau)} aria-pressed={zeigeVorschau} onClick={() => {
+            // Die Prognose braucht die Zeitleiste und zeigt auch die Symbole auf der Karte
+            if (!zeigeVorschau) { setZeigeZeit(true); setZeigeSymbole(true); }
+            setZeigeVorschau((v) => !v);
+          }}>{tx("karte.prognose")}</button>
+        )}
         <button type="button" style={knopf(zeigeLegende)} aria-pressed={zeigeLegende} onClick={() => setZeigeLegende((v) => !v)}>{tx("karte.legendeKnopf")}</button>
         <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
         <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
@@ -1154,13 +1178,21 @@ export default function IslandKarte() {
       </div>
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
-      {!versteckt && (!wind || zeigeZeit || zeigeLegende) && (
-      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", marginInline: "auto", width: "max(50%, min(300px, 100% - 20px - var(--s-l) - var(--s-r)))", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
+      {(!versteckt || zeigeVorschau) && (!wind || zeigeZeit || zeigeLegende) && (
+      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", marginInline: "auto", width: zeigeVorschau ? "max(50%, min(540px, 100% - 20px - var(--s-l) - var(--s-r)))" : "max(50%, min(300px, 100% - 20px - var(--s-l) - var(--s-r)))", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
         {wind && zeigeZeit ? (
           <>
+            {zeigeVorschau && orteDaten && (
+              <Prognoseleiste daten={orteDaten} ab={Math.floor(indexBei(orteDaten.zeiten, zeitBei(wind.zeiten, t)) + 1e-6)} auswahl={vorschauOrt} mitte={mitte} setAuswahl={setVorschauOrt} windText={(v) => (v == null ? "–" : text(v, einheit))} einheit={einheit === "kmh" ? "km/h" : "m/s"} tx={tx} />
+            )}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 11 }}>
               <strong style={{ minWidth: 0 }}>{tx("karte.uhr", { zeit: jetztLabel })} <span style={{ fontWeight: 400, color: "#5b7491" }}>{tx("karte.zeitHinweis")}</span></strong>
-              <button type="button" onClick={() => { setSpielt(false); setT(start); }} style={{ ...knopf(t === start), padding: "1px 8px", fontSize: 11 }}>{tx("karte.jetzt")}</button>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 3, flex: "none" }}>
+                <button type="button" disabled={tempo === TEMPI[0]} onClick={() => setTempo((v) => TEMPI[Math.max(0, TEMPI.indexOf(v) - 1)])} aria-label={tx("karte.langsamer")} title={tx("karte.langsamer")} style={{ ...knopf(false), padding: "1px 7px", fontSize: 11, opacity: tempo === TEMPI[0] ? 0.4 : 1 }}>⏪</button>
+                <span style={{ minWidth: 24, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{tempo === 0.5 ? "½" : tempo}×</span>
+                <button type="button" disabled={tempo === TEMPI[TEMPI.length - 1]} onClick={() => setTempo((v) => TEMPI[Math.min(TEMPI.length - 1, TEMPI.indexOf(v) + 1)])} aria-label={tx("karte.schneller")} title={tx("karte.schneller")} style={{ ...knopf(false), padding: "1px 7px", fontSize: 11, opacity: tempo === TEMPI[TEMPI.length - 1] ? 0.4 : 1 }}>⏩</button>
+                <button type="button" onClick={() => { setSpielt(false); setT(start); }} style={{ ...knopf(t === start), padding: "1px 8px", fontSize: 11 }}>{tx("karte.jetzt")}</button>
+              </span>
             </div>
             <input type="range" min={0} max={Math.round((max - start) * SCHRITTE_PRO_STUNDE)} step={1} value={Math.round((t - start) * SCHRITTE_PRO_STUNDE)} onChange={(e) => { setSpielt(false); setT(aufSchritt(start + Number(e.target.value) / SCHRITTE_PRO_STUNDE)); }} aria-label={tx("karte.stunde")} style={{ display: "block", width: "100%", height: 16, margin: "2px 0" }} />
           </>
