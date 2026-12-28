@@ -17,6 +17,9 @@ export const KARTEN_STANDARD = {
   prognose: false,
   legende: false,
   meterProSekunde: false,
+  schatten: true, // Tag-Nacht-Schatten
+  nordlicht: false,
+  strassen: false,
   // Knöpfe anzeigen
   wetterkarten: false, // Knopf «Wetterkarten» (Name aus der ersten Fassung, so gespeichert)
   kAbspielen: true,
@@ -32,6 +35,9 @@ export const KARTEN_STANDARD = {
   kLegende: true,
   kEinheit: true,
   kVollbild: true,
+  kSchatten: true,
+  kNordlicht: true,
+  kStrassen: true,
   // Ebenen ohne eigenen Knopf
   warnungen: true, // Warndreiecke
   webcams: true,
