@@ -4,11 +4,33 @@ import { useEffect, useState } from "react";
 import { supabase } from "../../supabase";
 import { ISLAND_KARTE_SCHLUESSEL, KARTEN_STANDARD, kartenEinstellungen, type KartenEinstellungen } from "../../lib/island/einstellungen";
 
-const SCHALTER: [keyof KartenEinstellungen, string, string][] = [
-  ["vollbild", "Beim Laden auf Vollbild schalten", "Gilt für vedur.vikingfly.ch, nicht für die Karte innerhalb der Island-Seite."],
+type Schluessel = keyof KartenEinstellungen;
+
+// Je Zeile: Name, Schalter «Knopf anzeigen», Schalter «beim Laden eingeschaltet»
+const KNOEPFE: [string, Schluessel | null, Schluessel | null][] = [
+  ["▶ Abspielen", "kAbspielen", "abspielen"],
+  ["🗺 Ganz Island", "kGanzIsland", null],
+  ["📍 Standort", "kStandort", "standort"],
+  ["🌬 Wind", "kWind", "wind"],
+  ["🌧 Regen", "kRegen", "regen"],
+  ["📍 Stationen", "kStationen", "stationen"],
+  ["🪂 Startplätze", "kStartplaetze", "startplaetze"],
+  ["☀️ Wettersymbole", "kWetter", "wetter"],
+  ["🕒 Zeitleiste (Computer)", "kZeitleiste", "zeitleiste"],
+  ["🕒 Zeitleiste (Handy)", null, "zeitleisteHandy"],
+  ["📅 Wetterprognose", "kPrognose", "prognose"],
+  ["ℹ️ Legende", "kLegende", "legende"],
+  ["Einheit km/h – m/s (ein = m/s)", "kEinheit", "meterProSekunde"],
+  ["⛶ Vollbild", "kVollbild", "vollbild"],
+  ["🌦 Wetterkarten", "wetterkarten", null],
+];
+
+const WEITERE: [Schluessel, string, string][] = [
   ["gpsFokus", "Beim Laden auf die GPS-Position zoomen", "Aus: die Karte zeigt ganz Island, der Standort erscheint nur als Punkt."],
-  ["wetterkarten", "Knopf «Wetterkarten» anzeigen", ""],
   ["warnungen", "Warndreiecke anzeigen", "Warnungen von vedur.is, SafeTravel und umferdin.is (gesperrte Strassen)."],
+  ["webcams", "Webcams auf der Karte", ""],
+  ["erdbeben", "Erdbeben auf der Karte", ""],
+  ["isobaren", "Isobaren auf der Karte", ""],
 ];
 
 export default function IslandKarteSchalter() {
@@ -42,12 +64,35 @@ export default function IslandKarteSchalter() {
     setMeldung({ gut: true, text: "Gespeichert – gilt ab dem nächsten Laden der Karte." });
   }
 
+  const haken = (k: Schluessel, name?: string) => (
+    <input type="checkbox" role="switch" data-k={k} aria-label={name} checked={e[k]} disabled={!bereit || speichert} onChange={() => void umschalten(k)} style={{ width: 20, height: 20, flex: "none" }} />
+  );
+
   return (
-    <div style={{ border: "1px solid #ddd", borderRadius: "12px", padding: "24px", marginTop: 24 }}>
+    <div style={{ border: "1px solid #ddd", borderRadius: "12px", padding: "24px", marginTop: 24, background: "#fff", color: "#0b1b2e" }}>
       <h3 style={{ margin: "0 0 12px", fontSize: "18px" }}>🗺️ Island-Wetterkarte</h3>
-      {SCHALTER.map(([k, text, hinweis]) => (
+      <p style={{ margin: "0 0 12px", fontSize: 13, color: "#555" }}>Ohne Knopf bleibt der Zustand «beim Laden» fest. Am Handy bleibt der Menü-Knopf immer sichtbar. Vollbild beim Laden gilt nur für vedur.vikingfly.ch; ohne Vollbild-Knopf kommt man dort nur mit der Esc-Taste heraus.</p>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14, marginBottom: 18 }}>
+        <thead>
+          <tr style={{ borderBottom: "2px solid #ddd" }}>
+            <th style={{ textAlign: "left", padding: "6px 0" }}>Knopf</th>
+            <th style={{ padding: 6, fontSize: 12 }}>Knopf anzeigen</th>
+            <th style={{ padding: 6, fontSize: 12 }}>beim Laden ein</th>
+          </tr>
+        </thead>
+        <tbody>
+          {KNOEPFE.map(([name, knopf, an]) => (
+            <tr key={name} style={{ borderBottom: "1px solid #eee" }}>
+              <td style={{ padding: "7px 0" }}>{name}</td>
+              <td style={{ textAlign: "center" }}>{knopf ? haken(knopf, `${name}: Knopf anzeigen`) : "–"}</td>
+              <td style={{ textAlign: "center" }}>{an ? haken(an, `${name}: beim Laden ein`) : "–"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {WEITERE.map(([k, text, hinweis]) => (
         <label key={k} style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 14, cursor: "pointer" }}>
-          <input type="checkbox" role="switch" checked={e[k]} disabled={!bereit || speichert} onChange={() => void umschalten(k)} style={{ width: 20, height: 20, marginTop: 1, flex: "none" }} />
+          {haken(k)}
           <span>
             <span style={{ fontWeight: "bold", fontSize: 14 }}>{text}</span>
             {hinweis && <span style={{ display: "block", fontSize: 13, color: "#555" }}>{hinweis}</span>}
