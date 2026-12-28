@@ -76,7 +76,7 @@ export default function AdminEinstellungen() {
         <h2 style={{ fontWeight: "normal", color: "#555", marginBottom: "30px" }}>Admin – Allgemeine Einstellungen</h2>
 
         {loading ? <p>Wird geladen...</p> : (
-          <div style={{ border: "1px solid #ddd", borderRadius: "12px", padding: "24px" }}>
+          <div style={{ border: "1px solid #ddd", borderRadius: "12px", padding: "24px", background: "#fff", color: "#0b1b2e" }}>
             <h3 style={{ margin: "0 0 12px", fontSize: "18px" }}>🎥 Hintergrund-Video Hauptseite</h3>
             <p style={{ margin: "0 0 16px", fontSize: 14, color: "#555" }}>Zurzeit läuft {video ? "Dein eigenes Video:" : "das Standardvideo."}</p>
 

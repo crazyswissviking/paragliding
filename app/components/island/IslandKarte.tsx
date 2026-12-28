@@ -240,8 +240,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const [bebenDaten, setBebenDaten] = useState<Erdbeben[] | null>(null);
   const [warnDaten, setWarnDaten] = useState<{ abgerufen: string; warnungen: Warnung[] } | null>(null);
   const [warnStatus, setWarnStatus] = useState<"laedt" | "ok" | "fehler">("laedt");
-  const [zeigeSymbole, setZeigeSymbole] = useState(true);
-  const [zeigeStart, setZeigeStart] = useState(false); // Startplätze erst auf Wunsch
+  const [zeigeSymbole, setZeigeSymbole] = useState(einstellungen.wetter || einstellungen.prognose);
+  const [zeigeStart, setZeigeStart] = useState(einstellungen.startplaetze);
   const [startplaetze, setStartplaetze] = useState<Startplatz[]>([]);
   const startRef = useRef<Startplatz[]>([]);
   useEffect(() => {
@@ -266,7 +266,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const versteckt = schmal && !menueOffen;
 
   // Eigener Standort (GPS des Geräts). Die Position bleibt im Browser, sie wird nirgends hin gesendet.
-  const [standortAn, setStandortAn] = useState(true); // beim Laden automatisch einschalten
+  const [standortAn, setStandortAn] = useState(einstellungen.standort);
   const selbstBewegt = useRef(false);
   const standortVonHand = useRef(false); // Fehlermeldungen nur, wenn jemand den Knopf gedrückt hat
   const [standortStatus, setStandortStatus] = useState<"" | "sucht" | "ok" | "verweigert" | "ausserhalb" | "fehler">("");
@@ -316,16 +316,16 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const [fehler, setFehler] = useState<TextSchluessel[]>([]);
   const [start, setStart] = useState(0);
   const [t, setT] = useState(0);
-  const [einheit, setEinheit] = useState<Einheit>("kmh");
-  const [zeigeWind, setZeigeWind] = useState(true);
-  const [zeigeRegen, setZeigeRegen] = useState(false);
-  const [zeigeStationen, setZeigeStationen] = useState(true);
-  const [zeigeZeit, setZeigeZeit] = useState(true);
+  const [einheit, setEinheit] = useState<Einheit>(einstellungen.meterProSekunde ? "ms" : "kmh");
+  const [zeigeWind, setZeigeWind] = useState(einstellungen.wind);
+  const [zeigeRegen, setZeigeRegen] = useState(einstellungen.regen);
+  const [zeigeStationen, setZeigeStationen] = useState(einstellungen.stationen);
+  const [zeigeZeit, setZeigeZeit] = useState(einstellungen.zeitleiste || einstellungen.prognose);
   // Vorhersage abspielen (erst auf Knopfdruck, die Daten sind dann schon geladen): in 5-Minuten-Schritten, am Ende wieder von vorne
-  const [spielt, setSpielt] = useState(false);
+  const [spielt, setSpielt] = useState(einstellungen.abspielen);
   const [tempo, setTempo] = useState(1);
   // Wetterprognose über der Zeitleiste
-  const [zeigeVorschau, setZeigeVorschau] = useState(false);
+  const [zeigeVorschau, setZeigeVorschau] = useState(einstellungen.prognose);
   const [vorschauOrt, setVorschauOrt] = useState(""); // "" = Ort an der Kartenmitte
   const [mitte, setMitte] = useState({ lat: 64.1466, lng: -21.9426 });
   useEffect(() => {
@@ -344,15 +344,15 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde - 1e-6 ? start : Math.min(letzteStunde, aufSchritt(x + schritt)))); }, MS_PRO_STUNDE / SCHRITTE_PRO_STUNDE / Math.min(1, tempo));
     return () => clearInterval(id);
   }, [spielt, start, letzteStunde, tempo]);
-  const [zeigeLegende, setZeigeLegende] = useState(false);
+  const [zeigeLegende, setZeigeLegende] = useState(einstellungen.legende);
   const [echtVollbild, setVollbild] = useState(false); // Browser-Vollbild (Fullscreen API)
   const [notVollbild, setNotVollbild] = useState(einstellungen.vollbild); // Ersatz, wenn der Browser (z. B. iPhone) kein Element-Vollbild kann
   const vollbild = echtVollbild || notVollbild;
   // Smartphone: Karte startet ohne Schaltflächen. Das Vollbild beim Laden ist ein Seitenersatz (echtes Browser-Vollbild braucht einen Fingertipp).
   useEffect(() => {
-    const startSmartphone = () => { setMenueOffen(false); setZeigeZeit(false); };
+    const startSmartphone = () => { setMenueOffen(false); setZeigeZeit(einstellungen.zeitleisteHandy || einstellungen.prognose); };
     if (window.matchMedia(HANDY).matches) startSmartphone();
-  }, []);
+  }, [einstellungen.zeitleisteHandy, einstellungen.prognose]);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
   // Daten laden
@@ -677,13 +677,13 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     const m = karte.current;
     if (!m || !bereit) return;
     const jetzt = Date.now();
-    const features = (bebenDaten ?? []).map((b) => ({
+    const features = (einstellungen.erdbeben ? bebenDaten ?? [] : []).map((b) => ({
       type: "Feature" as const,
       geometry: { type: "Point" as const, coordinates: [b.lng, b.lat] },
       properties: { m: b.m, mText: b.m.toFixed(1), alterH: Math.max(0, (jetzt - Date.parse(b.zeit)) / 3600_000), zeit: b.zeit, ort: b.ort, tiefe: b.tiefe ?? -1, geprueft: b.geprueft },
     }));
     (m.getSource("erdbeben") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
-  }, [bereit, bebenDaten]);
+  }, [bereit, bebenDaten, einstellungen.erdbeben]);
   // Zu nah beieinander liegende Symbole: das wichtigere (weiter oben in der Liste) bleibt, die anderen erscheinen beim Hineinzoomen
   const entzerren = useCallback(() => {
     const m = karte.current;
@@ -901,8 +901,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
-    (m.getSource("webcams") as GeoJSONSource | undefined)?.setData(webcamsGeoJson(webcams));
-  }, [bereit, webcams]);
+    (m.getSource("webcams") as GeoJSONSource | undefined)?.setData(webcamsGeoJson(einstellungen.webcams ? webcams : []));
+  }, [bereit, webcams, einstellungen.webcams]);
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
@@ -962,14 +962,14 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     const i = indexBei(druck.zeiten, isoZeit);
     const daten = {
       type: "FeatureCollection" as const,
-      features: (i < 0 ? [] : isobaren(druck, i)).map((l) => ({ type: "Feature" as const, properties: { hpa: `${l.hpa}` }, geometry: { type: "LineString" as const, coordinates: l.punkte } })),
+      features: (i < 0 || !einstellungen.isobaren ? [] : isobaren(druck, i)).map((l) => ({ type: "Feature" as const, properties: { hpa: `${l.hpa}` }, geometry: { type: "LineString" as const, coordinates: l.punkte } })),
     };
     const quelle = m.getSource("isobaren") as GeoJSONSource | undefined;
     if (quelle) { quelle.setData(daten); return; }
     m.addSource("isobaren", { type: "geojson", data: daten, attribution: "DWD ICON (hPa)" });
     m.addLayer({ id: "isobaren", type: "line", source: "isobaren", paint: { "line-color": "#22304a", "line-width": 1.2, "line-opacity": 0.6 } }, "warnungen-flaeche");
     m.addLayer({ id: "isobaren-text", type: "symbol", source: "isobaren", layout: { "symbol-placement": "line", "text-field": ["get", "hpa"], "text-font": ["Noto Sans Bold"], "text-size": 11, "symbol-spacing": 260 }, paint: { "text-color": "#22304a", "text-halo-color": "#ffffff", "text-halo-width": 1.8 } }, "warnungen-flaeche");
-  }, [bereit, druck, isoZeit]);
+  }, [bereit, druck, isoZeit, einstellungen.isobaren]);
 
   // Hoch- und Tiefdruck: grosse Buchstaben; liegt ein Zentrum ausserhalb, steht es mit Pfeil am Rand
   useEffect(() => {
@@ -1184,10 +1184,12 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {schmal && (
           <button type="button" style={knopf(false)} aria-expanded={menueOffen} aria-controls="ik-menue" onClick={() => setMenueOffen((v) => !v)}>{menueOffen ? tx("karte.menueAus") : tx("karte.menueAn")}</button>
         )}
-        {wind && letzteStunde > start && (
+        {einstellungen.kAbspielen && wind && letzteStunde > start && (
           <button type="button" style={knopf(spielt)} onClick={() => setSpielt((v) => !v)}>{spielt ? tx("karte.pause") : tx("karte.abspielen")}</button>
         )}
-        <button type="button" style={knopf(false)} onClick={() => { selbstBewegt.current = true; regionWaehlen("ganz"); }}>{tx("region.ganz")}</button>
+        {einstellungen.kGanzIsland && (
+          <button type="button" style={knopf(false)} onClick={() => { selbstBewegt.current = true; regionWaehlen("ganz"); }}>{tx("region.ganz")}</button>
+        )}
         {wind && (spielt || t !== start) && !zeigeZeit && (
           <button type="button" style={{ ...knopf(false), fontVariantNumeric: "tabular-nums" }} title={tx("karte.zurueckJetzt")} aria-label={`${jetztLabel}, ${tx("karte.zurueckJetzt")}`} onClick={() => { setSpielt(false); setT(start); }}>🕒 {jetztLabel} ✕</button>
         )}
@@ -1197,38 +1199,52 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {einstellungen.wetterkarten && (
           <button type="button" style={knopf(false)} onClick={() => { const m = karte.current; if (!m) return; setSpielt(false); const c = m.getCenter(); setWetterkarten({ lat: c.lat, lng: c.lng, zoom: Math.max(3, Math.min(11, Math.round(m.getZoom()))) }); }}>{tx("karte.wetterkarten")}</button>
         )}
-        <button type="button" style={knopf(standortAn)} aria-pressed={standortAn} onClick={() => { standortVonHand.current = true; setStandortStatus(""); setStandortAn((v) => !v); }}>{tx("karte.standort")}{standortStatus === "sucht" ? " …" : ""}</button>
-        <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
-        {regenDaten && (
+        {einstellungen.kStandort && (
+          <button type="button" style={knopf(standortAn)} aria-pressed={standortAn} onClick={() => { standortVonHand.current = true; setStandortStatus(""); setStandortAn((v) => !v); }}>{tx("karte.standort")}{standortStatus === "sucht" ? " …" : ""}</button>
+        )}
+        {einstellungen.kWind && (
+          <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
+        )}
+        {einstellungen.kRegen && regenDaten && (
           <button type="button" style={knopf(zeigeRegen)} aria-pressed={zeigeRegen} onClick={() => setZeigeRegen((v) => !v)}>{tx("karte.regen")}</button>
         )}
-        <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>{tx("karte.stationen")}{stationen.length ? ` (${stationen.length})` : ""}</button>
-        {startplaetze.length > 0 && <button type="button" style={knopf(zeigeStart)} aria-pressed={zeigeStart} onClick={() => setZeigeStart((v) => !v)}>{tx("karte.startplaetze")} ({startplaetze.length})</button>}
-        {orteDaten && (
+        {einstellungen.kStationen && (
+          <button type="button" style={knopf(zeigeStationen)} aria-pressed={zeigeStationen} onClick={() => setZeigeStationen((v) => !v)}>{tx("karte.stationen")}{stationen.length ? ` (${stationen.length})` : ""}</button>
+        )}
+        {einstellungen.kStartplaetze && startplaetze.length > 0 && <button type="button" style={knopf(zeigeStart)} aria-pressed={zeigeStart} onClick={() => setZeigeStart((v) => !v)}>{tx("karte.startplaetze")} ({startplaetze.length})</button>}
+        {einstellungen.kWetter && orteDaten && (
           <button type="button" style={knopf(zeigeSymbole)} aria-pressed={zeigeSymbole} onClick={() => setZeigeSymbole((v) => !v)}>{tx("karte.symbole")}</button>
         )}
-        <button
-          type="button"
-          style={knopf(zeigeZeit)}
-          aria-pressed={zeigeZeit}
-          onClick={() => {
-            // Beim Ausblenden zurück auf «jetzt», damit die Karte nicht auf einer alten Stunde stehen bleibt.
-            if (zeigeZeit) { setSpielt(false); setT(start); setZeigeVorschau(false); }
-            setZeigeZeit((v) => !v);
-          }}
-        >
-          {tx("karte.zeitleiste")}
-        </button>
-        {orteDaten && wind && (
+        {einstellungen.kZeitleiste && (
+          <button
+            type="button"
+            style={knopf(zeigeZeit)}
+            aria-pressed={zeigeZeit}
+            onClick={() => {
+              // Beim Ausblenden zurück auf «jetzt», damit die Karte nicht auf einer alten Stunde stehen bleibt.
+              if (zeigeZeit) { setSpielt(false); setT(start); setZeigeVorschau(false); }
+              setZeigeZeit((v) => !v);
+            }}
+          >
+            {tx("karte.zeitleiste")}
+          </button>
+        )}
+        {einstellungen.kPrognose && orteDaten && wind && (
           <button type="button" style={knopf(zeigeVorschau)} aria-pressed={zeigeVorschau} onClick={() => {
             // Die Prognose braucht die Zeitleiste und zeigt auch die Symbole auf der Karte
             if (!zeigeVorschau) { setZeigeZeit(true); setZeigeSymbole(true); }
             setZeigeVorschau((v) => !v);
           }}>{tx("karte.prognose")}</button>
         )}
-        <button type="button" style={knopf(zeigeLegende)} aria-pressed={zeigeLegende} onClick={() => setZeigeLegende((v) => !v)}>{tx("karte.legendeKnopf")}</button>
-        <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
-        <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
+        {einstellungen.kLegende && (
+          <button type="button" style={knopf(zeigeLegende)} aria-pressed={zeigeLegende} onClick={() => setZeigeLegende((v) => !v)}>{tx("karte.legendeKnopf")}</button>
+        )}
+        {einstellungen.kEinheit && (
+          <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
+        )}
+        {einstellungen.kVollbild && (
+          <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
+        )}
         </div>
         )}
       </div>
