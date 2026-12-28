@@ -6,6 +6,8 @@ import { unstable_cache } from "next/cache";
 import { druckUrl, parseDruck } from "./druck";
 import { ORTE, type Ort } from "./orte";
 import { capLinks, parseCap, type Warnung } from "./cap";
+import { parseNetz, parseZustand, verbinde } from "./strassen";
+import { parseKp, type Wolken } from "./nordlicht";
 import { parseErdbeben, type Erdbeben } from "./erdbeben";
 
 export type { Warnung, Erdbeben };
@@ -377,4 +379,28 @@ export const ladeStrassensperren = () => zwischen("strassensperren", 10 * 60_000
   const liste: unknown = await res.json();
   if (!Array.isArray(liste) || !liste.length) throw new Error("Vegagerðin: unerwartete Antwort");
   return zaehleSperren(liste);
+});
+
+// --- Strassenzustand als Linien ---
+const NETZ_URL = "https://gagnaveita.vegagerdin.is/geoserver/wfs?service=WFS&version=1.0.0&request=GetFeature&typeName=gis:faerdferlar2017_1&outputFormat=application/json&srsName=EPSG:4326";
+const ladeNetz = () => dauerhaft("strassennetz", 7 * 24 * 3600_000, async () => {
+  const res = await holen(NETZ_URL, "application/json", 45000);
+  if (!res.ok) throw new Error(`Vegagerðin (Netz): HTTP ${res.status}`);
+  return parseNetz(await res.json());
+});
+const ladeZustand = () => zwischen("strassenzustand", 10 * 60_000, async () => parseZustand(await json("https://gagnaveita.vegagerdin.is/api/faerd2017_1")));
+export const ladeStrassen = async () => verbinde(await ladeNetz(), await ladeZustand());
+
+// --- Nordlicht ---
+export const ladeKp = () => zwischen("kp", 30 * 60_000, async () => parseKp(await json("https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json")));
+
+export const ladeWolken = () => dauerhaft("wolken", 3 * 3600_000, async (): Promise<Wolken> => {
+  const g = gitterPunkte();
+  const roh = await json(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat.join(",")}&longitude=${g.lng.join(",")}&hourly=cloud_cover&forecast_days=2&timezone=GMT`);
+  const liste = (Array.isArray(roh) ? roh : [roh]) as { hourly?: { time?: string[]; cloud_cover?: (number | null)[] } }[];
+  const zeiten = liste[0]?.hourly?.time;
+  if (liste.length !== g.lat.length || !zeiten?.length) throw new Error("Open-Meteo: Bewölkung unvollständig");
+  // Fehlende Werte gelten als bedeckt: lieber kein Nordlicht versprechen
+  const werte = zeiten.map((_, t) => liste.map((e) => e.hourly?.cloud_cover?.[t] ?? 100));
+  return { zeiten, lat0: GITTER.lat0, lng0: GITTER.lng0, dlat: GITTER.dlat, dlng: GITTER.dlng, ny: g.ny, nx: g.nx, werte };
 });

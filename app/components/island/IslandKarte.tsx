@@ -10,6 +10,7 @@ import { wetterSymbol, type StundenWetter } from "../../lib/island/wettersymbol"
 import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } from "./symbole";
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import Warndreiecke from "./Warndreiecke";
+import { STRASSEN_FARBEN, useNachtEbene, useStrassenEbene } from "./ebenen";
 import type { KartenEinstellungen } from "../../lib/island/einstellungen";
 import Wetterkarten from "./Wetterkarten";
 import { iconZeile } from "./iconZeile";
@@ -355,6 +356,14 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   }, [einstellungen.zeitleisteHandy, einstellungen.prognose]);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
+  const [zeigeSchatten, setZeigeSchatten] = useState(einstellungen.schatten);
+  const [zeigeNordlicht, setZeigeNordlicht] = useState(einstellungen.nordlicht);
+  const [zeigeStrassen, setZeigeStrassen] = useState(einstellungen.strassen);
+  const [geoeffnet] = useState(() => Date.now());
+  const kartenZeit = wind ? Date.parse(`${zeitBei(wind.zeiten, t)}Z`) : geoeffnet;
+  const nacht = useNachtEbene(karte, bereit, zeigeSchatten, zeigeNordlicht, kartenZeit);
+  const strassen = useStrassenEbene(karte, bereit, zeigeStrassen, tx);
+
   // Daten laden
   useEffect(() => {
     let weg = false;
@@ -496,6 +505,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         // Klicks auf Symbole gehören diesen; ist ein Fenster offen, schliesst der Klick nur das Fenster
         if (map.queryRenderedFeatures(e.point, { layers: ["stationen", "webcams", "erdbeben", "startplaetze"] }).length) return;
         if (map.getContainer().querySelector(".maplibregl-popup")) return;
+        if (map.getLayer("strassen") && map.getLayoutProperty("strassen", "visibility") !== "none" && map.queryRenderedFeatures([[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]], { layers: ["strassen"] }).length) return;
         regionRef.current(regionBei(e.lngLat.lng, e.lngLat.lat), map.getZoom());
       });
       map.on("movestart", (e: { originalEvent?: unknown }) => { if (e.originalEvent) { selbstBewegt.current = true; setRegion(""); } });
@@ -951,8 +961,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     if (quelle && flaecheGebiet.current !== gebiet) { quelle.setCoordinates(windBildEcken(g)); flaecheGebiet.current = gebiet; }
     quelle?.play(); // neues Bild hochladen
     quelle?.pause();
-    m.setLayoutProperty("windflaeche", "visibility", zeigeWind && !zeigeRegen ? "visible" : "none");
-  }, [bereit, wind, druck, t, zeigeWind, zeigeRegen]);
+    m.setLayoutProperty("windflaeche", "visibility", zeigeWind && !zeigeRegen && !(zeigeNordlicht && nacht.dunkel) ? "visible" : "none");
+  }, [bereit, wind, druck, t, zeigeWind, zeigeRegen, zeigeNordlicht, nacht.dunkel]);
 
   // Isobaren wie auf der Karte des Wetterdienstes; beim Abspielen im Halbstunden-Takt, damit die Zahlen nicht flackern
   const isoZeit = wind ? zeitBei(wind.zeiten, Math.round(t * 2) / 2) : "";
@@ -1170,6 +1180,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const jetztLabel = wind ? stundeLabel(zeitBei(wind.zeiten, t), sprache) : "";
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
 
+  const hinweisStil: React.CSSProperties = { alignSelf: "flex-start", maxWidth: "100%", background: "rgba(255,255,255,0.96)", color: "#0b1b2e", borderRadius: 12, padding: "4px 10px", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 4px rgba(0,0,0,.3)" };
+
   return (
     <div ref={huelle} className={`ik-karte${vollbild ? " ik-randlos" : ""}${notVollbild ? " ik-seite" : ""}${versteckt ? " ik-versteckt" : ""}`} style={{ position: notVollbild ? "fixed" : "relative", ...(notVollbild ? { top: 0, left: 0, right: 0, zIndex: 5000 } : {}), background: vollbild ? MEER : "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: vollbild ? 0 : "1px solid rgba(255,255,255,0.15)", ...(vollbild ? {} : { height: "min(78vh, 720px)", minHeight: 460 }) }}>
       <style>{RAND_CSS}</style>
@@ -1239,6 +1251,15 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {einstellungen.kLegende && (
           <button type="button" style={knopf(zeigeLegende)} aria-pressed={zeigeLegende} onClick={() => setZeigeLegende((v) => !v)}>{tx("karte.legendeKnopf")}</button>
         )}
+        {einstellungen.kSchatten && (
+          <button type="button" style={knopf(zeigeSchatten)} aria-pressed={zeigeSchatten} onClick={() => setZeigeSchatten((v) => !v)}>{tx("karte.schatten")}</button>
+        )}
+        {einstellungen.kNordlicht && (
+          <button type="button" style={knopf(zeigeNordlicht)} aria-pressed={zeigeNordlicht} onClick={() => setZeigeNordlicht((v) => !v)}>{tx("karte.nordlicht")}</button>
+        )}
+        {einstellungen.kStrassen && (
+          <button type="button" style={knopf(zeigeStrassen)} aria-pressed={zeigeStrassen} onClick={() => setZeigeStrassen((v) => !v)}>{tx("karte.strassen")}</button>
+        )}
         {einstellungen.kEinheit && (
           <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
         )}
@@ -1254,6 +1275,18 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         </div>
       )}
       {einstellungen.warnungen && <Warndreiecke warnungen={warnDaten?.warnungen ?? []} vedurFehlt={warnStatus === "fehler"} sprache={sprache} tx={tx} />}
+      {zeigeNordlicht && (
+        <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : tx("nordlicht.kp", { kp: nacht.kp == null ? "?" : Math.round(nacht.kp) })}</div>
+      )}
+      {zeigeStrassen && !versteckt && (
+        <div role="status" style={hinweisStil}>
+          {strassen.fehlt ? tx("strasse.fehlt") : strassen.laedt ? tx("strasse.laedt") : ([1, 2, 3, 4, 0] as const).map((n) => (
+            <span key={n} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginRight: 8, whiteSpace: "nowrap" }}>
+              <span style={{ width: 14, height: 4, borderRadius: 2, background: STRASSEN_FARBEN[n] }} />{tx(`strasse.legende${n}`)}
+            </span>
+          ))}
+        </div>
+      )}
       </div>
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}

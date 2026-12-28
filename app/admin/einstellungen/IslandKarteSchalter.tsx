@@ -23,6 +23,9 @@ const KNOEPFE: [string, Schluessel | null, Schluessel | null][] = [
   ["Einheit km/h – m/s (ein = m/s)", "kEinheit", "meterProSekunde"],
   ["⛶ Vollbild", "kVollbild", "vollbild"],
   ["🌦 Wetterkarten", "wetterkarten", null],
+  ["🌓 Tag-Nacht-Schatten", "kSchatten", "schatten"],
+  ["🌌 Nordlicht", "kNordlicht", "nordlicht"],
+  ["🛣 Strassenzustand", "kStrassen", "strassen"],
 ];
 
 const WEITERE: [Schluessel, string, string][] = [
