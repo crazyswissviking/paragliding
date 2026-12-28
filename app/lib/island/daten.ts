@@ -357,3 +357,24 @@ export const ladeWarnungen = () => zwischen("warnungen", 10 * 60_000, async () =
 });
 
 export const ladeWebcams = () => zwischen("webcams", 6 * 3600_000, async () => parseWebcams(await json("https://gagnaveita.vegagerdin.is/api/vefmyndavelar2014_1")));
+
+// --- Hinweise für die Warndreiecke: SafeTravel (ICE-SAR) und Strassensperren (Vegagerðin, CC BY 4.0) ---
+export const ladeSafetravel = () => zwischen("safetravel", 10 * 60_000, async () => {
+  const res = await holen("https://safetravel.is/wp-json/wp/v2/alert?per_page=100&_fields=id", "application/json");
+  if (!res.ok) throw new Error(`SafeTravel: HTTP ${res.status}`);
+  const liste: unknown = await res.json();
+  if (!Array.isArray(liste)) throw new Error("SafeTravel: unerwartete Antwort");
+  return liste.length;
+});
+
+// Nur echte Sperren: gesperrt oder wegen Wetter unpassierbar. Im Winter nicht geräumte Hochlandpisten zählen nicht.
+export const zaehleSperren = (liste: { AstandYfirbord?: string | null }[]) =>
+  liste.filter((x) => x.AstandYfirbord === "LOKAD" || x.AstandYfirbord === "OFAERT_VEDUR").length;
+
+export const ladeStrassensperren = () => zwischen("strassensperren", 10 * 60_000, async () => {
+  const res = await holen("https://gagnaveita.vegagerdin.is/api/faerd2017_1", "application/json");
+  if (!res.ok) throw new Error(`Vegagerðin: HTTP ${res.status}`);
+  const liste: unknown = await res.json();
+  if (!Array.isArray(liste) || !liste.length) throw new Error("Vegagerðin: unerwartete Antwort");
+  return zaehleSperren(liste);
+});

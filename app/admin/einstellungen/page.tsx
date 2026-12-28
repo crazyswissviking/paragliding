@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../../supabase";
 import PasswortSchutz from "../passwort";
+import IslandKarteSchalter from "./IslandKarteSchalter";
 import { eigenesVideo, HERO_MARKE, HERO_MAX_MB, HERO_SCHLUESSEL } from "../../lib/heroVideo";
 
 const CLOUD_NAME = "dnfnng4mm";
@@ -112,6 +113,8 @@ export default function AdminEinstellungen() {
             </div>
           </div>
         )}
+
+        <IslandKarteSchalter />
       </main>
     </PasswortSchutz>
   );

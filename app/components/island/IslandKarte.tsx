@@ -9,7 +9,8 @@ import type { Station, WindRaster, RegenRaster, Webcam, StationsPrognose, OrtePr
 import { wetterSymbol, type StundenWetter } from "../../lib/island/wettersymbol";
 import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } from "./symbole";
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
-import WarnBanner from "./WarnBanner";
+import Warndreiecke from "./Warndreiecke";
+import type { KartenEinstellungen } from "../../lib/island/einstellungen";
 import Wetterkarten from "./Wetterkarten";
 import { iconZeile } from "./iconZeile";
 import { GANZ_ISLAND, REGIONEN, regionBei, regionZoom, regionenFlaechen, regionenNamen } from "../../lib/island/regionen";
@@ -206,7 +207,7 @@ const TEMPI = [0.5, 1, 2, 4];
 const MENUE_STIL: React.CSSProperties = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, width: "min(340px, 100%)", flexBasis: "100%", maxHeight: "60dvh", overflowY: "auto", padding: 8, background: "rgba(255,255,255,0.96)", borderRadius: 16, boxShadow: "0 6px 24px rgba(0,0,0,0.3)" };
 const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1200px)";
 
-export default function IslandKarte() {
+export default function IslandKarte({ einstellungen }: { einstellungen: KartenEinstellungen }) {
   const { sprache, t: tx } = useT();
   const spracheRef = useRef<Sprache>(sprache);
   const huelle = useRef<HTMLDivElement>(null);
@@ -239,7 +240,6 @@ export default function IslandKarte() {
   const [bebenDaten, setBebenDaten] = useState<Erdbeben[] | null>(null);
   const [warnDaten, setWarnDaten] = useState<{ abgerufen: string; warnungen: Warnung[] } | null>(null);
   const [warnStatus, setWarnStatus] = useState<"laedt" | "ok" | "fehler">("laedt");
-  const [warnOffen, setWarnOffen] = useState(false);
   const [zeigeSymbole, setZeigeSymbole] = useState(true);
   const [zeigeStart, setZeigeStart] = useState(false); // Startplätze erst auf Wunsch
   const [startplaetze, setStartplaetze] = useState<Startplatz[]>([]);
@@ -297,7 +297,7 @@ export default function IslandKarte() {
         if (erster) {
           erster = false;
           if (standortVonHand.current) { setRegion(""); m.flyTo({ center: [lng, lat], zoom: Math.max(m.getZoom(), 9), duration: 900 }); }
-          else if (!selbstBewegt.current) { setRegion(""); m.jumpTo({ center: [lng, lat], zoom: 7 }); }
+          else if (einstellungen.gpsFokus && !selbstBewegt.current) { setRegion(""); m.jumpTo({ center: [lng, lat], zoom: 7 }); }
         }
       },
       (err) => melden(err.code === 1 ? "verweigert" : "fehler"),
@@ -308,7 +308,7 @@ export default function IslandKarte() {
       standortMarker.current?.remove();
       standortMarker.current = null;
     };
-  }, [standortAn, bereit]);
+  }, [standortAn, bereit, einstellungen.gpsFokus]);
   const markerRef = useRef(new globalThis.Map<string, { marker: Marker; schluessel: string }>());
   const orteRef = useRef<OrtePrognose | null>(null);
   const [stationen, setStationen] = useState<Station[]>([]);
@@ -346,11 +346,11 @@ export default function IslandKarte() {
   }, [spielt, start, letzteStunde, tempo]);
   const [zeigeLegende, setZeigeLegende] = useState(false);
   const [echtVollbild, setVollbild] = useState(false); // Browser-Vollbild (Fullscreen API)
-  const [notVollbild, setNotVollbild] = useState(false); // Ersatz, wenn der Browser (z. B. iPhone) kein Element-Vollbild kann
+  const [notVollbild, setNotVollbild] = useState(einstellungen.vollbild); // Ersatz, wenn der Browser (z. B. iPhone) kein Element-Vollbild kann
   const vollbild = echtVollbild || notVollbild;
-  // Smartphone: Karte startet im Vollbild (Seitenersatz, echtes Vollbild braucht einen Fingertipp) und ohne Schaltflächen
+  // Smartphone: Karte startet ohne Schaltflächen. Das Vollbild beim Laden ist ein Seitenersatz (echtes Browser-Vollbild braucht einen Fingertipp).
   useEffect(() => {
-    const startSmartphone = () => { setMenueOffen(false); setNotVollbild(true); setZeigeZeit(false); };
+    const startSmartphone = () => { setMenueOffen(false); setZeigeZeit(false); };
     if (window.matchMedia(HANDY).matches) startSmartphone();
   }, []);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
@@ -405,7 +405,7 @@ export default function IslandKarte() {
     if (!box.current) return;
     let map: MapLibreMap;
     try {
-      map = new MapLibreMap({ container: box.current, style: STIL, center: [-19.0, 64.95], zoom: 5.4, minZoom: 3.5, maxZoom: 12, maxBounds: [[-50, 54], [10, 74]], attributionControl: false, fadeDuration: 0, cooperativeGestures: window.matchMedia("(pointer: coarse)").matches });
+      map = new MapLibreMap({ container: box.current, style: STIL, bounds: GANZ_ISLAND, fitBoundsOptions: { padding: { top: 110, bottom: 50, left: 8, right: 8 } }, minZoom: 3.5, maxZoom: 12, maxBounds: [[-50, 54], [10, 74]], attributionControl: false, fadeDuration: 0, cooperativeGestures: window.matchMedia("(pointer: coarse)").matches });
     } catch (e) {
       const m = e instanceof Error ? e.message : "";
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1194,7 +1194,9 @@ export default function IslandKarte() {
         {!versteckt && (
         // Am Handy ein aufklappbares Menü, sonst stehen die Knöpfe nebeneinander
         <div id="ik-menue" style={schmal ? MENUE_STIL : { display: "contents" }} onClick={(e) => { if (schmal && (e.target as HTMLElement).closest("button")) setMenueOffen(false); }}>
-        <button type="button" style={knopf(false)} onClick={() => { const m = karte.current; if (!m) return; setSpielt(false); const c = m.getCenter(); setWetterkarten({ lat: c.lat, lng: c.lng, zoom: Math.max(3, Math.min(11, Math.round(m.getZoom()))) }); }}>{tx("karte.wetterkarten")}</button>
+        {einstellungen.wetterkarten && (
+          <button type="button" style={knopf(false)} onClick={() => { const m = karte.current; if (!m) return; setSpielt(false); const c = m.getCenter(); setWetterkarten({ lat: c.lat, lng: c.lng, zoom: Math.max(3, Math.min(11, Math.round(m.getZoom()))) }); }}>{tx("karte.wetterkarten")}</button>
+        )}
         <button type="button" style={knopf(standortAn)} aria-pressed={standortAn} onClick={() => { standortVonHand.current = true; setStandortStatus(""); setStandortAn((v) => !v); }}>{tx("karte.standort")}{standortStatus === "sucht" ? " …" : ""}</button>
         <button type="button" style={knopf(zeigeWind)} aria-pressed={zeigeWind} onClick={() => setZeigeWind((v) => !v)}>{tx("karte.wind")}</button>
         {regenDaten && (
@@ -1235,9 +1237,7 @@ export default function IslandKarte() {
           📍 {tx(standortStatus === "verweigert" ? "karte.standortVerweigert" : standortStatus === "ausserhalb" ? "karte.standortAusserhalb" : "karte.standortFehler")}
         </div>
       )}
-      {(!schmal || (warnDaten?.warnungen.length ?? 0) > 0) && (
-      <WarnBanner status={warnStatus} daten={warnDaten} offen={warnOffen} setOffen={setWarnOffen} sprache={sprache} tx={tx} />
-      )}
+      {einstellungen.warnungen && <Warndreiecke warnungen={warnDaten?.warnungen ?? []} vedurFehlt={warnStatus === "fehler"} sprache={sprache} tx={tx} />}
       </div>
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
