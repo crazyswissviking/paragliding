@@ -11,7 +11,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function IslandMeteoSeite() {
   return (
     <main style={{ minHeight: "calc(100vh - 60px)" }}>
-      <MeteoBereich />
+      <MeteoBereich eigeneSeite />
     </main>
   );
 }

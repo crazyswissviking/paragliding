@@ -1,10 +1,16 @@
 import IslandKarteLaden from "./IslandKarteLaden";
 import { QUELLEN } from "../../lib/island/inhalt";
 import { holeT } from "../../lib/i18n/server";
+import { ISLAND_KARTE_SCHLUESSEL, kartenEinstellungen } from "../../lib/island/einstellungen";
+import { supabase } from "../../supabase";
 
 // Flugwind-Karte und Messstationen für Island: auf /island (Abschnitt «meteo») und als eigene Seite /island/meteo (vedur.vikingfly.ch).
-export default async function MeteoBereich() {
+export default async function MeteoBereich({ eigeneSeite = false }: { eigeneSeite?: boolean }) {
   const { t } = await holeT();
+  const { data } = await supabase.from("einstellungen").select("wert").eq("schluessel", ISLAND_KARTE_SCHLUESSEL).limit(1);
+  const gespeichert = kartenEinstellungen(data?.[0]?.wert);
+  // Innerhalb der Island-Seite würde das Vollbild die Angebote verdecken
+  const einstellungen = { ...gespeichert, vollbild: eigeneSeite && gespeichert.vollbild };
   return (
       <section id="meteo" className="vf-band vf-band-dunkel" aria-labelledby="meteo-t" style={{ scrollMarginTop: 60 }}>
         <div className="vf-inner">
@@ -13,7 +19,7 @@ export default async function MeteoBereich() {
               <h2 className="vf-h2" id="meteo-t">{t("island.meteo.titel")}</h2>
             </div>
           </div>
-          <IslandKarteLaden />
+          <IslandKarteLaden einstellungen={einstellungen} />
           <ul style={{ listStyle: "none", margin: "20px 0 0", padding: 0, display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
             {QUELLEN.map((q) => (
               <li key={q.href}>
