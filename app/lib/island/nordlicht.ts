@@ -35,20 +35,29 @@ const klemme = (x: number) => Math.max(0, Math.min(1, x));
 /** Farbe des Nachtschattens nach Sonnenhöhe */
 export const nachtFarbe = (sonne: number): Farbe => [8, 18, 46, klemme((-sonne - 0.8) / 11) * 0.5];
 
-/** Stufen der Nordlicht-Quadrate: freie Sicht (grün, je heller desto besser) oder von Wolken verdeckt (grau) */
-export const NORDLICHT_STUFEN: Farbe[] = [
-  [86, 92, 112, 0.82], // bedeckt
+/** Stufen der Nordlicht-Quadrate bei freier Sicht, je heller desto besser. Bewölkte Gebiete bleiben leer. */
+const STUFEN_GRUEN: Farbe[] = [
   [20, 92, 70, 0.7],
   [14, 150, 82, 0.82],
   [40, 214, 98, 0.9],
   [170, 255, 60, 0.96], // klar und starke Aktivität
 ];
+const STUFEN_ROT: Farbe[] = [
+  [112, 20, 36, 0.7],
+  [168, 24, 44, 0.82],
+  [226, 38, 52, 0.9],
+  [255, 92, 72, 0.96],
+];
 
-/** Stufe eines Quadrats, null solange es nicht dunkel genug ist */
+/** Ab Kp 5 rot. Gerundet wie in der Anzeige, 4.67 (Kp 5-) zählt also als 5 */
+export const istStark = (kp: number | null): boolean => kp != null && Math.round(kp) >= 5;
+export const nordlichtStufen = (kp: number | null): Farbe[] => (istStark(kp) ? STUFEN_ROT : STUFEN_GRUEN);
+
+/** Stufe eines Quadrats, null bei Wolken oder solange es nicht dunkel genug ist */
 export function nordlichtStufe(sonne: number, wolken: number, kp: number): number | null {
   if (sonne > -8) return null;
   const bedeckt = klemme(wolken / 100);
-  if (bedeckt >= 0.7) return 0;
+  if (bedeckt >= 0.7) return null;
   const chance = (1 - bedeckt) * klemme(0.3 + kp / 7);
-  return chance >= 0.6 ? 4 : chance >= 0.4 ? 3 : chance >= 0.22 ? 2 : 1;
+  return chance >= 0.6 ? 3 : chance >= 0.4 ? 2 : chance >= 0.22 ? 1 : 0;
 }

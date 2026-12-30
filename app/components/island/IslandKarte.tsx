@@ -1,7 +1,7 @@
 "use client";
 // Flugwind-Karte Island: animierte Windpartikel (Open-Meteo Raster, 7 Tage), Wetterstationen (Vegagerðin, Veðurstofa Íslands) mit Windpfeilen und Webcams (Vegagerðin).
 // Kartenbibliothek: MapLibre GL JS; Basiskarte: OpenFreeMap (OpenStreetMap-Daten).
-import { NORDLICHT_STUFEN } from "../../lib/island/nordlicht";
+import { istStark, nordlichtStufen } from "../../lib/island/nordlicht";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AttributionControl, GeoJSONSource, Map as MapLibreMap, Marker, NavigationControl, Popup } from "maplibre-gl";
 import type { CanvasSource, MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
@@ -375,7 +375,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const [geoeffnet] = useState(() => Date.now());
   const kartenZeit = wind ? Date.parse(`${zeitBei(wind.zeiten, t)}Z`) : geoeffnet;
   const nacht = useNachtEbene(karte, bereit, zeigeSchatten, zeigeNordlicht, kartenZeit);
-  // Bei Nordlicht und Dunkelheit zeigt dessen Ebene die Wolken schon
+  // Bei Nordlicht und Dunkelheit nur die klaren Gebiete zeigen, ohne graue Wolken
   const wolkenAn = zeigeWolken && !(zeigeNordlicht && nacht.dunkel);
   const wolkenStand = useWolkenEbene(karte, bereit, wolkenAn, kartenZeit);
   useEffect(() => { meteoRef.current = zeigeMeteo; }, [zeigeMeteo]);
@@ -1320,8 +1320,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
             )}</div>
         )}
       {zeigeNordlicht && (
-        <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : nacht.kp == null ? tx("nordlicht.ohneKp") : tx("nordlicht.kp", { kp: Math.round(nacht.kp) })}
-          {!nacht.fehlt && nacht.dunkel && <span style={{ display: "inline-flex", gap: 2, marginLeft: 6, verticalAlign: "middle" }}>{NORDLICHT_STUFEN.map((f, n) => <span key={n} style={quadrat(f)} />)}</span>}</div>
+        <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : nacht.kp == null ? tx("nordlicht.ohneKp") : tx(istStark(nacht.kp) ? "nordlicht.kpStark" : "nordlicht.kp", { kp: Math.round(nacht.kp) })}
+          {!nacht.fehlt && nacht.dunkel && <span style={{ display: "inline-flex", gap: 2, marginLeft: 6, verticalAlign: "middle" }}>{nordlichtStufen(nacht.kp).map((f, n) => <span key={n} style={quadrat(f)} />)}</span>}</div>
       )}
       {zeigeStrassen && !versteckt && (
         <div role="status" style={hinweisStil}>

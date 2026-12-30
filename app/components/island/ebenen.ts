@@ -2,7 +2,7 @@
 // Zusätzliche Ebenen der Island-Karte: Tag/Nacht mit Nordlicht und der Strassenzustand in Farbe. Daten werden erst beim Einschalten geholt.
 import { useEffect, useRef, useState } from "react";
 import { Popup, type CanvasSource, type GeoJSONSource, type Map as MapLibreMap, type MapGeoJSONFeature, type MapMouseEvent } from "maplibre-gl";
-import { kpBei, nachtFarbe, nordlichtStufe, NORDLICHT_STUFEN, wolkenBei, type Farbe, type Kp, type Wolken } from "../../lib/island/nordlicht";
+import { kpBei, nachtFarbe, nordlichtStufe, nordlichtStufen, wolkenBei, type Farbe, type Kp, type Wolken } from "../../lib/island/nordlicht";
 import type { Strasse } from "../../lib/island/strassen";
 import { indexBei, sonnenHoehe } from "../../lib/island/zeit";
 import type { TextSchluessel } from "../../lib/i18n/uebersetzen";
@@ -106,10 +106,11 @@ export function useNachtEbene(karte: { current: MapLibreMap | null }, bereit: bo
     const w = daten?.wolken;
     const i = w ? Math.round(indexBei(w.zeiten, new Date(zeit).toISOString().slice(0, 16))) : -1;
     if (!nordlicht || !w || i < 0) { if (m.getLayer("aurora")) m.setLayoutProperty("aurora", "visibility", "none"); return; }
+    const farben = nordlichtStufen(kp);
     zeichneQuadrate(m, "aurora", (cvAurora.current ??= document.createElement("canvas")), w, (lat, lng) => {
       const wolken = wolkenBei(w, i, lat, lng);
       const stufe = wolken == null ? null : nordlichtStufe(sonnenHoehe(zeit, lat, lng), wolken, kp ?? 2);
-      return stufe == null ? null : NORDLICHT_STUFEN[stufe];
+      return stufe == null ? null : farben[stufe];
     });
   }, [karte, bereit, nordlicht, zeit, daten, kp]);
 
