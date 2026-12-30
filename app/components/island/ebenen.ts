@@ -29,8 +29,9 @@ const G = { west: -50, ost: 12, sued: 55, nord: 73 };
 const B = 190, H = 140;
 const merkY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 
-// Quadrate mit klaren Kanten: Kantenlänge in Längengrad (rund 24 km), auf der Karte quadratisch
-const KANTE = 0.5, PIXEL = 12;
+// Quadrate mit klaren Kanten: rund 2 km Seitenlänge (Längengrade bei 65° Nord), auf der Karte quadratisch.
+// Ohne Fugen, weil diese in der Gesamtansicht flimmern würden. PIXEL = Auflösung je Quadrat im Canvas.
+const KANTE = 2 / (111.32 * Math.cos((65 * Math.PI) / 180)), PIXEL = 3;
 type Gebiet = { lat0: number; lng0: number; dlat: number; dlng: number; ny: number; nx: number };
 
 function zeichneQuadrate(m: MapLibreMap, id: string, bild: HTMLCanvasElement, g: Gebiet, farbe: (lat: number, lng: number) => Farbe | null) {
@@ -47,7 +48,7 @@ function zeichneQuadrate(m: MapLibreMap, id: string, bild: HTMLCanvasElement, g:
       const c = farbe(lat, g.lng0 + (x + 0.5) * KANTE);
       if (!c || !c[3]) continue;
       ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${c[3]})`;
-      ctx.fillRect(x * PIXEL, y * PIXEL, PIXEL - 1, PIXEL - 1); // 1 Pixel Fuge als Abgrenzung
+      ctx.fillRect(x * PIXEL, y * PIXEL, PIXEL, PIXEL);
     }
   }
   const sued = breite(oben - ny * schritt), rechts = g.lng0 + nx * KANTE;
