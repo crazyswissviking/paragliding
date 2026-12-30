@@ -8,6 +8,7 @@ import { ORTE, type Ort } from "./orte";
 import { capLinks, parseCap, type Warnung } from "./cap";
 import { parseNetz, parseZustand, verbinde } from "./strassen";
 import { parseKp, type Wolken } from "./nordlicht";
+import { parseVedurOrte, parseVedurPrognose, vedurPrognoseUrl, VEDUR_ORTE_URL, wolkenRaster, type VedurReihe } from "./vedur";
 import { parseErdbeben, type Erdbeben } from "./erdbeben";
 
 export type { Warnung, Erdbeben };
@@ -404,3 +405,29 @@ export const ladeWolken = () => dauerhaft("wolken", 3 * 3600_000, async (): Prom
   const werte = zeiten.map((_, t) => liste.map((e) => e.hourly?.cloud_cover?.[t] ?? 100));
   return { zeiten, lat0: GITTER.lat0, lng0: GITTER.lng0, dlat: GITTER.dlat, dlng: GITTER.dlng, ny: g.ny, nx: g.nx, werte };
 });
+
+// --- Stationsprognosen der Veðurstofa Íslands (Wolken und Meteogramm) ---
+// Nicht jede Station hat eine Prognose: alle anfragen, die ohne Antwort fallen weg. In Blöcken, um den Dienst zu schonen.
+export const ladeVedurPrognosen = () => dauerhaft("vedur-prognose", 3 * 3600_000, async (): Promise<VedurReihe[]> => {
+  const orte = parseVedurOrte(await json(VEDUR_ORTE_URL));
+  const nachId = new Map(orte.map((o) => [o.id, o]));
+  const bloecke: number[][] = [];
+  for (let a = 0; a < orte.length; a += 50) bloecke.push(orte.slice(a, a + 50).map((o) => o.id));
+  const reihen: VedurReihe[] = [];
+  for (let a = 0; a < bloecke.length; a += 4) {
+    const antworten = await Promise.allSettled(bloecke.slice(a, a + 4).map(async (ids) => {
+      const res = await holen(vedurPrognoseUrl(ids), "application/xml, text/xml, */*", 15000);
+      if (!res.ok) throw new Error(`Wetteramt: HTTP ${res.status}`);
+      return parseVedurPrognose(await res.text(), nachId);
+    }));
+    for (const x of antworten) if (x.status === "fulfilled") reihen.push(...x.value);
+  }
+  if (reihen.length < 10) throw new Error(`Wetteramt: nur ${reihen.length} Stationsprognosen`);
+  return reihen;
+});
+
+/** Bewölkung aus den vedur.is-Stationen, stündlich ab heute 00 Uhr für 8 Tage */
+export async function ladeVedurWolken(): Promise<Wolken> {
+  const heute = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+  return wolkenRaster(await ladeVedurPrognosen(), gitterPunkte(), GITTER, heute, 192);
+}

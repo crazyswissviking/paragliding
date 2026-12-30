@@ -10,7 +10,8 @@ import { wetterSymbol, type StundenWetter } from "../../lib/island/wettersymbol"
 import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } from "./symbole";
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import Warndreiecke from "./Warndreiecke";
-import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene } from "./ebenen";
+import Meteogramm from "./Meteogramm";
+import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene, useWolkenEbene } from "./ebenen";
 import type { KartenEinstellungen } from "../../lib/island/einstellungen";
 import Wetterkarten from "./Wetterkarten";
 import { iconZeile } from "./iconZeile";
@@ -21,7 +22,7 @@ import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
 import { DRUCK_GITTER, druckZentren, grosswindBei, type DruckRaster } from "../../lib/island/druck";
 import { isobaren } from "../../lib/island/isobaren";
 import { flaecheZeichnen } from "./flaeche";
-import Prognoseleiste from "./Prognoseleiste";
+import Prognoseleiste, { naechsterOrt } from "./Prognoseleiste";
 import { rasterGrenzen, windBild, windBildEcken } from "./windflaeche";
 import { useT } from "../../lib/i18n/client";
 import { FORMAT_LOCALE, type Sprache } from "../../lib/i18n/sprachen";
@@ -328,16 +329,17 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const [tempo, setTempo] = useState(1);
   // Wetterprognose über der Zeitleiste
   const [zeigeVorschau, setZeigeVorschau] = useState(einstellungen.prognose);
+  const [zeigeMeteo, setZeigeMeteo] = useState(einstellungen.meteogramm);
   const [vorschauOrt, setVorschauOrt] = useState(""); // "" = Ort an der Kartenmitte
   const [mitte, setMitte] = useState({ lat: 64.1466, lng: -21.9426 });
   useEffect(() => {
     const m = karte.current;
-    if (!m || !bereit || !zeigeVorschau) return;
+    if (!m || !bereit || !(zeigeVorschau || zeigeMeteo)) return;
     const f = () => { const c = m.getCenter(); setMitte({ lat: c.lat, lng: c.lng }); };
     f();
     m.on("moveend", f);
     return () => { m.off("moveend", f); };
-  }, [bereit, zeigeVorschau]);
+  }, [bereit, zeigeVorschau, zeigeMeteo]);
   const letzteStunde = wind ? Math.min(wind.zeiten.length - 1, Math.floor(start) + STUNDEN_VORAUS) : 0;
   useEffect(() => {
     if (!spielt || letzteStunde <= start) return;
@@ -357,6 +359,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   }, [einstellungen.zeitleisteHandy, einstellungen.prognose]);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
+  const [zeigeWolken, setZeigeWolken] = useState(einstellungen.wolken);
+  const meteoRef = useRef(einstellungen.meteogramm);
   const [zeigeWebcams, setZeigeWebcams] = useState(einstellungen.webcams);
   const [zeigeBeben, setZeigeBeben] = useState(einstellungen.erdbeben);
   const [zeigeIsobaren, setZeigeIsobaren] = useState(einstellungen.isobaren);
@@ -367,6 +371,10 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const [geoeffnet] = useState(() => Date.now());
   const kartenZeit = wind ? Date.parse(`${zeitBei(wind.zeiten, t)}Z`) : geoeffnet;
   const nacht = useNachtEbene(karte, bereit, zeigeSchatten, zeigeNordlicht, kartenZeit);
+  // Bei Nordlicht und Dunkelheit zeigt dessen Ebene die Wolken schon
+  const wolkenAn = zeigeWolken && !(zeigeNordlicht && nacht.dunkel);
+  const wolkenStand = useWolkenEbene(karte, bereit, wolkenAn, kartenZeit);
+  useEffect(() => { meteoRef.current = zeigeMeteo; }, [zeigeMeteo]);
   const strassen = useStrassenEbene(karte, bereit, zeigeStrassen, tx);
 
   // Daten laden
@@ -792,7 +800,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
       const alt = marker.get(o.id);
       if (alt?.schluessel === schluessel) continue;
       const elt = ortElement(o.name, sym, grad, titel, nacht ? mond : null);
-      elt.addEventListener("click", (ev) => { ev.stopPropagation(); ortFenster(o.id); });
+      elt.addEventListener("click", (ev) => { ev.stopPropagation(); if (meteoRef.current) setVorschauOrt(o.id); else ortFenster(o.id); });
       const mk = new Marker({ element: elt, anchor: "center", offset: [0, 14] }).setLngLat([o.lng, o.lat]).addTo(m);
       alt?.marker.remove();
       marker.set(o.id, { marker: mk, schluessel });
@@ -966,8 +974,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     if (quelle && flaecheGebiet.current !== gebiet) { quelle.setCoordinates(windBildEcken(g)); flaecheGebiet.current = gebiet; }
     quelle?.play(); // neues Bild hochladen
     quelle?.pause();
-    m.setLayoutProperty("windflaeche", "visibility", zeigeWind && !zeigeRegen && !(zeigeNordlicht && nacht.dunkel) ? "visible" : "none");
-  }, [bereit, wind, druck, t, zeigeWind, zeigeRegen, zeigeNordlicht, nacht.dunkel]);
+    m.setLayoutProperty("windflaeche", "visibility", zeigeWind && !zeigeRegen && !zeigeWolken && !(zeigeNordlicht && nacht.dunkel) ? "visible" : "none");
+  }, [bereit, wind, druck, t, zeigeWind, zeigeRegen, zeigeNordlicht, nacht.dunkel, zeigeWolken]);
 
   // Isobaren wie auf der Karte des Wetterdienstes; beim Abspielen im Halbstunden-Takt, damit die Zahlen nicht flackern
   const isoZeit = wind ? zeitBei(wind.zeiten, Math.round(t * 2) / 2) : "";
@@ -1265,6 +1273,12 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {einstellungen.kStrassen && (
           <button type="button" style={knopf(zeigeStrassen)} aria-pressed={zeigeStrassen} onClick={() => setZeigeStrassen((v) => !v)}>{tx("karte.strassen")}</button>
         )}
+        {einstellungen.kWolken && (
+          <button type="button" style={knopf(zeigeWolken)} aria-pressed={zeigeWolken} onClick={() => setZeigeWolken((v) => !v)}>{tx("karte.wolken")}</button>
+        )}
+        {einstellungen.kMeteogramm && orteDaten && (
+          <button type="button" style={knopf(zeigeMeteo)} aria-pressed={zeigeMeteo} onClick={() => { if (!zeigeMeteo) setZeigeZeit(true); setZeigeMeteo((v) => !v); }}>{tx("karte.meteogramm")}</button>
+        )}
         {einstellungen.kWebcams && (
           <button type="button" style={knopf(zeigeWebcams)} aria-pressed={zeigeWebcams} onClick={() => setZeigeWebcams((v) => !v)}>{tx("karte.webcams")}</button>
         )}
@@ -1292,6 +1306,9 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         </div>
       )}
       {zeigeWarnungen && <Warndreiecke warnungen={warnDaten?.warnungen ?? []} vedurFehlt={warnStatus === "fehler"} sprache={sprache} tx={tx} />}
+        {wolkenAn && (
+          <div role="status" style={hinweisStil}>{tx(wolkenStand.fehlt ? "wolken.fehlt" : wolkenStand.laedt ? "wolken.laedt" : wolkenStand.ohneZeit ? "wolken.ohneZeit" : "wolken.quelle")}</div>
+        )}
       {zeigeNordlicht && (
         <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : nacht.kp == null ? tx("nordlicht.ohneKp") : tx("nordlicht.kp", { kp: Math.round(nacht.kp) })}</div>
       )}
@@ -1307,10 +1324,14 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
       </div>
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
-      {(!wind || zeigeZeit || zeigeLegende) && (
-      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", marginInline: "auto", width: zeigeVorschau ? "max(50%, min(540px, 100% - 20px - var(--s-l) - var(--s-r)))" : "max(50%, min(300px, 100% - 20px - var(--s-l) - var(--s-r)))", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
+      {(!wind || zeigeZeit || zeigeLegende || zeigeMeteo) && (
+      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", marginInline: "auto", width: zeigeVorschau || zeigeMeteo ? "max(50%, min(540px, 100% - 20px - var(--s-l) - var(--s-r)))" : "max(50%, min(300px, 100% - 20px - var(--s-l) - var(--s-r)))", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
         {wind && zeigeZeit ? (
           <>
+            {zeigeMeteo && orteDaten && (() => {
+              const ort = orteDaten.orte.find((o) => o.id === vorschauOrt) ?? naechsterOrt(orteDaten.orte, mitte.lat, mitte.lng);
+              return ort ? <Meteogramm orte={orteDaten.orte} ort={ort} auswahl={vorschauOrt} setAuswahl={setVorschauOrt} zeit={kartenZeit} windText={(v) => text(v, einheit)} einheit={einheit === "kmh" ? "km/h" : "m/s"} locale={FORMAT_LOCALE[sprache]} tx={tx} /> : null;
+            })()}
             {zeigeVorschau && orteDaten && (
               <Prognoseleiste daten={orteDaten} ab={Math.floor(indexBei(orteDaten.zeiten, zeitBei(wind.zeiten, t)) + 1e-6)} auswahl={vorschauOrt} mitte={mitte} setAuswahl={setVorschauOrt} windText={(v) => (v == null ? "–" : text(v, einheit))} einheit={einheit === "kmh" ? "km/h" : "m/s"} locale={FORMAT_LOCALE[sprache]} tx={tx} />
             )}

@@ -131,3 +131,47 @@ export function useStrassenEbene(karte: { current: MapLibreMap | null }, bereit:
 
   return { fehlt, laedt: an && !daten && !fehlt };
 }
+
+// --- Bewölkung (vedur.is) als grauer Schleier ---
+export function useWolkenEbene(karte: { current: MapLibreMap | null }, bereit: boolean, an: boolean, ms: number): { fehlt: boolean; laedt: boolean; ohneZeit: boolean } {
+  const { daten, fehlt } = useNachladen<Wolken>("/api/island/wolken", an, 30);
+  const cv = useRef<HTMLCanvasElement | null>(null);
+  const zeit = Math.round(ms / 3600_000) * 3600_000;
+  const i = daten ? daten.zeiten.indexOf(new Date(zeit).toISOString().slice(0, 16)) : -1;
+  const ohneZeit = !!daten && (i < 0 || daten.werte[i].every((n) => n < 0));
+
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    if (!an || !daten || ohneZeit) { if (m.getLayer("wolken")) m.setLayoutProperty("wolken", "visibility", "none"); return; }
+    const ost = daten.lng0 + (daten.nx - 1) * daten.dlng, nord = daten.lat0 + (daten.ny - 1) * daten.dlat;
+    const bild = (cv.current ??= document.createElement("canvas"));
+    bild.width = B; bild.height = H;
+    const ctx = bild.getContext("2d");
+    if (!ctx) return;
+    const pixel = ctx.createImageData(B, H);
+    const oben = merkY(nord), unten = merkY(daten.lat0);
+    for (let y = 0; y < H; y++) {
+      const lat = (Math.atan(Math.sinh(oben + ((unten - oben) * (y + 0.5)) / H)) * 180) / Math.PI;
+      for (let x = 0; x < B; x++) {
+        const lng = daten.lng0 + ((ost - daten.lng0) * x) / (B - 1);
+        const n = Math.max(0, wolkenBei(daten, i, lat, lng) ?? 0) / 100;
+        const rand = Math.max(0, Math.min(1, (lng - daten.lng0) / 1.5, (ost - lng) / 1.5, (lat - daten.lat0) / 0.6, (nord - lat) / 0.6));
+        const k = (y * B + x) * 4;
+        pixel.data[k] = 92; pixel.data[k + 1] = 104; pixel.data[k + 2] = 122; pixel.data[k + 3] = Math.round(n * rand * 0.7 * 255);
+      }
+    }
+    ctx.putImageData(pixel, 0, 0);
+    const ecken: [[number, number], [number, number], [number, number], [number, number]] = [[daten.lng0, nord], [ost, nord], [ost, daten.lat0], [daten.lng0, daten.lat0]];
+    if (!m.getLayer("wolken")) {
+      m.addSource("wolken", { type: "canvas", canvas: bild, coordinates: ecken, animate: false });
+      m.addLayer({ id: "wolken", type: "raster", source: "wolken", paint: { "raster-fade-duration": 0 } }, "regionen-flaeche");
+    }
+    const quelle = m.getSource("wolken") as CanvasSource | undefined;
+    quelle?.play();
+    quelle?.pause();
+    m.setLayoutProperty("wolken", "visibility", "visible");
+  }, [karte, bereit, an, daten, i, ohneZeit]);
+
+  return { fehlt, laedt: !daten && !fehlt, ohneZeit };
+}

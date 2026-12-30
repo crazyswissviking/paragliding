@@ -20,6 +20,8 @@ export const KARTEN_STANDARD = {
   schatten: true, // Tag-Nacht-Schatten
   nordlicht: false,
   strassen: false,
+  wolken: false,
+  meteogramm: false,
   // Knöpfe anzeigen
   wetterkarten: false, // Knopf «Wetterkarten» (Name aus der ersten Fassung, so gespeichert)
   kAbspielen: true,
@@ -38,6 +40,8 @@ export const KARTEN_STANDARD = {
   kSchatten: true,
   kNordlicht: true,
   kStrassen: true,
+  kWolken: true,
+  kMeteogramm: true,
   kWebcams: true,
   kErdbeben: true,
   kIsobaren: true,
