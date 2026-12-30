@@ -2,7 +2,7 @@
 // Zusätzliche Ebenen der Island-Karte: Tag/Nacht mit Nordlicht und der Strassenzustand in Farbe. Daten werden erst beim Einschalten geholt.
 import { useEffect, useRef, useState } from "react";
 import { Popup, type CanvasSource, type GeoJSONSource, type Map as MapLibreMap, type MapGeoJSONFeature, type MapMouseEvent } from "maplibre-gl";
-import { kpBei, nachtFarbe, wolkenBei, type Kp, type Wolken } from "../../lib/island/nordlicht";
+import { kpBei, nachtFarbe, nordlichtStufe, NORDLICHT_STUFEN, wolkenBei, type Farbe, type Kp, type Wolken } from "../../lib/island/nordlicht";
 import type { Strasse } from "../../lib/island/strassen";
 import { indexBei, sonnenHoehe } from "../../lib/island/zeit";
 import type { TextSchluessel } from "../../lib/i18n/uebersetzen";
@@ -29,35 +29,61 @@ const G = { west: -50, ost: 12, sued: 55, nord: 73 };
 const B = 190, H = 140;
 const merkY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 
+// Quadrate mit klaren Kanten: Kantenlänge in Längengrad (rund 24 km), auf der Karte quadratisch
+const KANTE = 0.5, PIXEL = 12;
+type Gebiet = { lat0: number; lng0: number; dlat: number; dlng: number; ny: number; nx: number };
+
+function zeichneQuadrate(m: MapLibreMap, id: string, bild: HTMLCanvasElement, g: Gebiet, farbe: (lat: number, lng: number) => Farbe | null) {
+  const ost = g.lng0 + (g.nx - 1) * g.dlng, nord = g.lat0 + (g.ny - 1) * g.dlat;
+  const schritt = (KANTE * Math.PI) / 180, oben = merkY(nord);
+  const nx = Math.floor((ost - g.lng0) / KANTE), ny = Math.floor((oben - merkY(g.lat0)) / schritt);
+  const breite = (y: number) => (Math.atan(Math.sinh(y)) * 180) / Math.PI;
+  bild.width = nx * PIXEL; bild.height = ny * PIXEL;
+  const ctx = bild.getContext("2d");
+  if (!ctx) return;
+  for (let y = 0; y < ny; y++) {
+    const lat = breite(oben - (y + 0.5) * schritt);
+    for (let x = 0; x < nx; x++) {
+      const c = farbe(lat, g.lng0 + (x + 0.5) * KANTE);
+      if (!c || !c[3]) continue;
+      ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${c[3]})`;
+      ctx.fillRect(x * PIXEL, y * PIXEL, PIXEL - 1, PIXEL - 1); // 1 Pixel Fuge als Abgrenzung
+    }
+  }
+  const sued = breite(oben - ny * schritt), rechts = g.lng0 + nx * KANTE;
+  if (!m.getLayer(id)) {
+    m.addSource(id, { type: "canvas", canvas: bild, coordinates: [[g.lng0, nord], [rechts, nord], [rechts, sued], [g.lng0, sued]], animate: false });
+    m.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-resampling": "nearest" } }, "regionen-flaeche");
+  }
+  const quelle = m.getSource(id) as CanvasSource | undefined;
+  quelle?.play(); // neues Bild hochladen
+  quelle?.pause();
+  m.setLayoutProperty(id, "visibility", "visible");
+}
+
 export type NachtStand = { kp: number | null; dunkel: boolean; fehlt: boolean };
 
 export function useNachtEbene(karte: { current: MapLibreMap | null }, bereit: boolean, schatten: boolean, nordlicht: boolean, ms: number): NachtStand {
   const { daten, fehlt } = useNachladen<{ kp: Kp[] | null; wolken: Wolken | null }>("/api/island/nordlicht", nordlicht, 30);
   const cv = useRef<HTMLCanvasElement | null>(null);
+  const cvAurora = useRef<HTMLCanvasElement | null>(null);
   const zeit = Math.round(ms / 300_000) * 300_000; // neu zeichnen nur alle 5 Minuten Kartenzeit
   const kp = daten?.kp ? kpBei(daten.kp, zeit) : null;
 
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
-    const an = schatten || nordlicht;
-    if (!an && !m.getLayer("nacht")) return;
+    if (!schatten) { if (m.getLayer("nacht")) m.setLayoutProperty("nacht", "visibility", "none"); return; }
     const bild = (cv.current ??= document.createElement("canvas"));
     bild.width = B; bild.height = H;
     const ctx = bild.getContext("2d");
     if (!ctx) return;
-    const w = nordlicht ? daten?.wolken : null;
-    const iso = new Date(zeit).toISOString().slice(0, 16);
-    const i = w ? Math.round(indexBei(w.zeiten, iso)) : -1;
     const pixel = ctx.createImageData(B, H);
     const oben = merkY(G.nord), unten = merkY(G.sued);
     for (let y = 0; y < H; y++) {
       const lat = (Math.atan(Math.sinh(oben + ((unten - oben) * (y + 0.5)) / H)) * 180) / Math.PI;
       for (let x = 0; x < B; x++) {
-        const lng = G.west + ((G.ost - G.west) * x) / (B - 1);
-        const wolken = w && i >= 0 ? wolkenBei(w, i, lat, lng) : null;
-        const rand = w ? Math.min((lng - w.lng0) / 1.5, (w.lng0 + (w.nx - 1) * w.dlng - lng) / 1.5, (lat - w.lat0) / 0.8, (w.lat0 + (w.ny - 1) * w.dlat - lat) / 0.8) : 0;
-        const c = nachtFarbe(sonnenHoehe(zeit, lat, lng), schatten, wolken == null ? null : { wolken, kp: kp ?? 2, rand });
+        const c = nachtFarbe(sonnenHoehe(zeit, lat, G.west + ((G.ost - G.west) * x) / (B - 1)));
         const k = (y * B + x) * 4;
         pixel.data[k] = c[0]; pixel.data[k + 1] = c[1]; pixel.data[k + 2] = c[2]; pixel.data[k + 3] = Math.round(c[3] * 255);
       }
@@ -65,13 +91,26 @@ export function useNachtEbene(karte: { current: MapLibreMap | null }, bereit: bo
     ctx.putImageData(pixel, 0, 0);
     if (!m.getLayer("nacht")) {
       m.addSource("nacht", { type: "canvas", canvas: bild, coordinates: [[G.west, G.nord], [G.ost, G.nord], [G.ost, G.sued], [G.west, G.sued]], animate: false });
-      m.addLayer({ id: "nacht", type: "raster", source: "nacht", paint: { "raster-fade-duration": 0 } }, "regionen-flaeche");
+      m.addLayer({ id: "nacht", type: "raster", source: "nacht", paint: { "raster-fade-duration": 0 } }, m.getLayer("aurora") ? "aurora" : "regionen-flaeche");
     }
     const quelle = m.getSource("nacht") as CanvasSource | undefined;
     quelle?.play(); // neues Bild hochladen
     quelle?.pause();
-    m.setLayoutProperty("nacht", "visibility", an ? "visible" : "none");
-  }, [karte, bereit, schatten, nordlicht, zeit, daten, kp]);
+    m.setLayoutProperty("nacht", "visibility", "visible");
+  }, [karte, bereit, schatten, zeit]);
+
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    const w = daten?.wolken;
+    const i = w ? Math.round(indexBei(w.zeiten, new Date(zeit).toISOString().slice(0, 16))) : -1;
+    if (!nordlicht || !w || i < 0) { if (m.getLayer("aurora")) m.setLayoutProperty("aurora", "visibility", "none"); return; }
+    zeichneQuadrate(m, "aurora", (cvAurora.current ??= document.createElement("canvas")), w, (lat, lng) => {
+      const wolken = wolkenBei(w, i, lat, lng);
+      const stufe = wolken == null ? null : nordlichtStufe(sonnenHoehe(zeit, lat, lng), wolken, kp ?? 2);
+      return stufe == null ? null : NORDLICHT_STUFEN[stufe];
+    });
+  }, [karte, bereit, nordlicht, zeit, daten, kp]);
 
   return { kp, dunkel: sonnenHoehe(zeit, 64.9, -19) < -6, fehlt: fehlt || (!!daten && (!daten.kp || !daten.wolken)) };
 }
@@ -133,13 +172,13 @@ export function useStrassenEbene(karte: { current: MapLibreMap | null }, bereit:
 }
 
 // --- Bewölkung (vedur.is) ---
-/** Farbe und Deckkraft zur Bewölkung 0…1: unter 15 % klar, dann von hellem Grau-Blau zu dunklem Schiefer */
-export function wolkenFarbe(n: number): [number, number, number, number] {
-  if (n < 0.15) return [255, 255, 255, 0];
-  const t = Math.min(1, (n - 0.15) / 0.85);
-  const m = (a: number, b: number) => Math.round(a + (b - a) * t);
-  return [m(196, 42), m(204, 50), m(224, 84), Math.round((0.45 + 0.45 * t) * 100) / 100];
-}
+/** Stufen der Wolken-Quadrate ab der jeweiligen Bewölkung in %; darunter klar */
+export const WOLKEN_STUFEN: { ab: number; farbe: Farbe }[] = [
+  { ab: 15, farbe: [205, 212, 230, 0.66] },
+  { ab: 40, farbe: [128, 142, 180, 0.8] },
+  { ab: 65, farbe: [62, 74, 118, 0.88] },
+  { ab: 85, farbe: [16, 20, 44, 0.95] },
+];
 
 export function useWolkenEbene(karte: { current: MapLibreMap | null }, bereit: boolean, an: boolean, ms: number): { fehlt: boolean; laedt: boolean; ohneZeit: boolean } {
   const { daten, fehlt } = useNachladen<Wolken>("/api/island/wolken", an, 30);
@@ -152,34 +191,10 @@ export function useWolkenEbene(karte: { current: MapLibreMap | null }, bereit: b
     const m = karte.current;
     if (!m || !bereit) return;
     if (!an || !daten || ohneZeit) { if (m.getLayer("wolken")) m.setLayoutProperty("wolken", "visibility", "none"); return; }
-    const ost = daten.lng0 + (daten.nx - 1) * daten.dlng, nord = daten.lat0 + (daten.ny - 1) * daten.dlat;
-    const bild = (cv.current ??= document.createElement("canvas"));
-    bild.width = B; bild.height = H;
-    const ctx = bild.getContext("2d");
-    if (!ctx) return;
-    const pixel = ctx.createImageData(B, H);
-    const oben = merkY(nord), unten = merkY(daten.lat0);
-    for (let y = 0; y < H; y++) {
-      const lat = (Math.atan(Math.sinh(oben + ((unten - oben) * (y + 0.5)) / H)) * 180) / Math.PI;
-      for (let x = 0; x < B; x++) {
-        const lng = daten.lng0 + ((ost - daten.lng0) * x) / (B - 1);
-        const n = Math.max(0, wolkenBei(daten, i, lat, lng) ?? 0) / 100;
-        const rand = Math.max(0, Math.min(1, (lng - daten.lng0) / 1.5, (ost - lng) / 1.5, (lat - daten.lat0) / 0.6, (nord - lat) / 0.6));
-        const k = (y * B + x) * 4;
-        const [r, g, b, a] = wolkenFarbe(n);
-        pixel.data[k] = r; pixel.data[k + 1] = g; pixel.data[k + 2] = b; pixel.data[k + 3] = Math.round(a * rand * 255);
-      }
-    }
-    ctx.putImageData(pixel, 0, 0);
-    const ecken: [[number, number], [number, number], [number, number], [number, number]] = [[daten.lng0, nord], [ost, nord], [ost, daten.lat0], [daten.lng0, daten.lat0]];
-    if (!m.getLayer("wolken")) {
-      m.addSource("wolken", { type: "canvas", canvas: bild, coordinates: ecken, animate: false });
-      m.addLayer({ id: "wolken", type: "raster", source: "wolken", paint: { "raster-fade-duration": 0 } }, "regionen-flaeche");
-    }
-    const quelle = m.getSource("wolken") as CanvasSource | undefined;
-    quelle?.play();
-    quelle?.pause();
-    m.setLayoutProperty("wolken", "visibility", "visible");
+    zeichneQuadrate(m, "wolken", (cv.current ??= document.createElement("canvas")), daten, (lat, lng) => {
+      const n = wolkenBei(daten, i, lat, lng) ?? -1;
+      return WOLKEN_STUFEN.findLast((st) => n >= st.ab)?.farbe ?? null;
+    });
   }, [karte, bereit, an, daten, i, ohneZeit]);
 
   return { fehlt, laedt: !daten && !fehlt, ohneZeit };
