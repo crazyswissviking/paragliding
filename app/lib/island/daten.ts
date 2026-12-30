@@ -72,7 +72,7 @@ export function parseWind(roh: unknown, abgerufen = new Date().toISOString()): W
 
 export function windUrl(): string {
   const g = gitterPunkte();
-  return `https://api.open-meteo.com/v1/forecast?latitude=${g.lat.join(",")}&longitude=${g.lng.join(",")}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=2&timezone=GMT`;
+  return `https://api.open-meteo.com/v1/forecast?latitude=${g.lat.join(",")}&longitude=${g.lng.join(",")}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=8&timezone=GMT`;
 }
 
 // ---- Niederschlag (Open-Meteo-Modell), feineres Raster als der Wind, eigene Abfrage ----
@@ -101,7 +101,7 @@ export function regenUrls(): string[] {
   const g = regenPunkte();
   const urls: string[] = [];
   for (let a = 0; a < g.lat.length; a += REGEN_BLOCK) {
-    urls.push(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat.slice(a, a + REGEN_BLOCK).join(",")}&longitude=${g.lng.slice(a, a + REGEN_BLOCK).join(",")}&hourly=precipitation&forecast_days=2&timezone=GMT`);
+    urls.push(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat.slice(a, a + REGEN_BLOCK).join(",")}&longitude=${g.lng.slice(a, a + REGEN_BLOCK).join(",")}&hourly=precipitation&forecast_days=8&timezone=GMT`);
   }
   return urls;
 }
@@ -242,7 +242,7 @@ async function zwischen<T>(schluessel: string, maxAlterMs: number, lade: () => P
 // Ist ein Eintrag zu alt, wird er noch geliefert und im Hintergrund erneuert; scheitert das, bleibt der alte stehen.
 // Bei geänderter Form der Daten die Versionsnummer erhöhen.
 function dauerhaft<T>(schluessel: string, maxAlterMs: number, lade: () => Promise<T>): Promise<T> {
-  return zwischen(schluessel, 5 * 60_000, unstable_cache(lade, ["island", schluessel, "v1"], { revalidate: maxAlterMs / 1000 }));
+  return zwischen(schluessel, 5 * 60_000, unstable_cache(lade, ["island", schluessel, "v2"], { revalidate: maxAlterMs / 1000 }));
 }
 
 export const ladeRegen = () => dauerhaft("regen", 3 * 3600_000, async () => parseRegen(await Promise.all(regenUrls().map((u) => json(u)))));
@@ -259,7 +259,7 @@ export async function ladeStationen(): Promise<Station[]> {
   if (ve.status === "rejected") console.error("Island/Wetteramt:", ve.reason instanceof Error ? ve.reason.message : ve.reason);
   return ohneDoppelte(vg.status === "fulfilled" ? vg.value : [], ve.status === "fulfilled" ? ve.value : []);
 }
-// --- Windprognose für die Stationen (Open-Meteo, je Station ein Ort, 48 h) ---
+// --- Windprognose für die Stationen (Open-Meteo, je Station ein Ort, 7 Tage) ---
 export type StationsPrognose = {
   abgerufen: string;
   zeiten: string[]; // UTC "YYYY-MM-DDTHH:MM"
@@ -274,7 +274,7 @@ export function prognoseUrls(st: { lat: number; lng: number }[]): string[] {
   const r = (x: number) => Math.round(x * 1000) / 1000;
   for (let a = 0; a < st.length; a += PROGNOSE_BLOCK) {
     const b = st.slice(a, a + PROGNOSE_BLOCK);
-    urls.push(`https://api.open-meteo.com/v1/forecast?latitude=${b.map((s) => r(s.lat)).join(",")}&longitude=${b.map((s) => r(s.lng)).join(",")}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=2&timezone=GMT`);
+    urls.push(`https://api.open-meteo.com/v1/forecast?latitude=${b.map((s) => r(s.lat)).join(",")}&longitude=${b.map((s) => r(s.lng)).join(",")}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=8&timezone=GMT`);
   }
   return urls;
 }
@@ -396,7 +396,7 @@ export const ladeKp = () => zwischen("kp", 30 * 60_000, async () => parseKp(awai
 
 export const ladeWolken = () => dauerhaft("wolken", 3 * 3600_000, async (): Promise<Wolken> => {
   const g = gitterPunkte();
-  const roh = await json(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat.join(",")}&longitude=${g.lng.join(",")}&hourly=cloud_cover&forecast_days=2&timezone=GMT`);
+  const roh = await json(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat.join(",")}&longitude=${g.lng.join(",")}&hourly=cloud_cover&forecast_days=8&timezone=GMT`);
   const liste = (Array.isArray(roh) ? roh : [roh]) as { hourly?: { time?: string[]; cloud_cover?: (number | null)[] } }[];
   const zeiten = liste[0]?.hourly?.time;
   if (liste.length !== g.lat.length || !zeiten?.length) throw new Error("Open-Meteo: Bewölkung unvollständig");
