@@ -11,7 +11,7 @@ import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } f
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import Warndreiecke from "./Warndreiecke";
 import Meteogramm from "./Meteogramm";
-import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene, useWolkenEbene } from "./ebenen";
+import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene, useWolkenEbene, wolkenFarbe } from "./ebenen";
 import type { KartenEinstellungen } from "../../lib/island/einstellungen";
 import Wetterkarten from "./Wetterkarten";
 import { iconZeile } from "./iconZeile";
@@ -330,6 +330,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   // Wetterprognose über der Zeitleiste
   const [zeigeVorschau, setZeigeVorschau] = useState(einstellungen.prognose);
   const [zeigeMeteo, setZeigeMeteo] = useState(einstellungen.meteogramm);
+  const [meteoGross, setMeteoGross] = useState(false);
   const [vorschauOrt, setVorschauOrt] = useState(""); // "" = Ort an der Kartenmitte
   const [mitte, setMitte] = useState({ lat: 64.1466, lng: -21.9426 });
   useEffect(() => {
@@ -1307,7 +1308,13 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
       )}
       {zeigeWarnungen && <Warndreiecke warnungen={warnDaten?.warnungen ?? []} vedurFehlt={warnStatus === "fehler"} sprache={sprache} tx={tx} />}
         {wolkenAn && (
-          <div role="status" style={hinweisStil}>{tx(wolkenStand.fehlt ? "wolken.fehlt" : wolkenStand.laedt ? "wolken.laedt" : wolkenStand.ohneZeit ? "wolken.ohneZeit" : "wolken.quelle")}</div>
+          <div role="status" style={hinweisStil}>{tx(wolkenStand.fehlt ? "wolken.fehlt" : wolkenStand.laedt ? "wolken.laedt" : wolkenStand.ohneZeit ? "wolken.ohneZeit" : "wolken.quelle")}
+            {!wolkenStand.fehlt && !wolkenStand.laedt && !wolkenStand.ohneZeit && (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 3, marginLeft: 6 }}>
+                {[30, 60, 100].map((n) => <span key={n} title={`${n} %`} style={{ width: 14, height: 9, borderRadius: 3, background: `rgba(${wolkenFarbe(n / 100).slice(0, 3).join(",")},${wolkenFarbe(n / 100)[3]})` }} />)}
+                <span style={{ fontWeight: 400 }}>30 · 60 · 100 %</span>
+              </span>
+            )}</div>
         )}
       {zeigeNordlicht && (
         <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : nacht.kp == null ? tx("nordlicht.ohneKp") : tx("nordlicht.kp", { kp: Math.round(nacht.kp) })}</div>
@@ -1325,12 +1332,12 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
       {(!wind || zeigeZeit || zeigeLegende || zeigeMeteo) && (
-      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", marginInline: "auto", width: zeigeVorschau || zeigeMeteo ? "max(50%, min(540px, 100% - 20px - var(--s-l) - var(--s-r)))" : "max(50%, min(300px, 100% - 20px - var(--s-l) - var(--s-r)))", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
+      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", marginInline: "auto", maxHeight: "calc(100% - 90px - var(--s-t) - var(--s-b))", overflowY: "auto", zIndex: zeigeMeteo && meteoGross ? 4 : undefined, width: zeigeMeteo && meteoGross ? "calc(100% - 20px - var(--s-l) - var(--s-r))" : zeigeVorschau || zeigeMeteo ? "max(50%, min(540px, 100% - 20px - var(--s-l) - var(--s-r)))" : "max(50%, min(300px, 100% - 20px - var(--s-l) - var(--s-r)))", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
         {wind && zeigeZeit ? (
           <>
             {zeigeMeteo && orteDaten && (() => {
               const ort = orteDaten.orte.find((o) => o.id === vorschauOrt) ?? naechsterOrt(orteDaten.orte, mitte.lat, mitte.lng);
-              return ort ? <Meteogramm orte={orteDaten.orte} ort={ort} auswahl={vorschauOrt} setAuswahl={setVorschauOrt} zeit={kartenZeit} windText={(v) => text(v, einheit)} einheit={einheit === "kmh" ? "km/h" : "m/s"} locale={FORMAT_LOCALE[sprache]} tx={tx} /> : null;
+              return ort ? <Meteogramm orte={orteDaten.orte} ort={ort} auswahl={vorschauOrt} setAuswahl={setVorschauOrt} zeit={kartenZeit} windText={(v) => text(v, einheit)} einheit={einheit === "kmh" ? "km/h" : "m/s"} locale={FORMAT_LOCALE[sprache]} tx={tx} gross={meteoGross} setGross={setMeteoGross} /> : null;
             })()}
             {zeigeVorschau && orteDaten && (
               <Prognoseleiste daten={orteDaten} ab={Math.floor(indexBei(orteDaten.zeiten, zeitBei(wind.zeiten, t)) + 1e-6)} auswahl={vorschauOrt} mitte={mitte} setAuswahl={setVorschauOrt} windText={(v) => (v == null ? "–" : text(v, einheit))} einheit={einheit === "kmh" ? "km/h" : "m/s"} locale={FORMAT_LOCALE[sprache]} tx={tx} />

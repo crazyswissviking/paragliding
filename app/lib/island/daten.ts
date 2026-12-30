@@ -431,3 +431,15 @@ export async function ladeVedurWolken(): Promise<Wolken> {
   const heute = Math.floor(Date.now() / 86_400_000) * 86_400_000;
   return wolkenRaster(await ladeVedurPrognosen(), gitterPunkte(), GITTER, heute, 192);
 }
+
+// --- Wolkenschichten für das Meteogramm (Open-Meteo; vedur.is liefert dort nur die Gesamtbewölkung) ---
+export type Schichten = { zeit: number[]; tief: (number | null)[]; mittel: (number | null)[]; hoch: (number | null)[] };
+export const ladeSchichten = () => dauerhaft("wolkenschichten", 3 * 3600_000, async (): Promise<Record<string, Schichten>> => {
+  const roh = await json(`https://api.open-meteo.com/v1/forecast?latitude=${ORTE.map((o) => o.lat).join(",")}&longitude=${ORTE.map((o) => o.lng).join(",")}&hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high&forecast_days=8&timezone=GMT`);
+  const liste = (Array.isArray(roh) ? roh : [roh]) as { hourly?: { time?: string[]; cloud_cover_low?: (number | null)[]; cloud_cover_mid?: (number | null)[]; cloud_cover_high?: (number | null)[] } }[];
+  if (liste.length !== ORTE.length) throw new Error("Open-Meteo: Wolkenschichten unvollständig");
+  return Object.fromEntries(ORTE.map((o, i) => {
+    const h = liste[i].hourly;
+    return [o.id, { zeit: (h?.time ?? []).map((t) => Date.parse(`${t}Z`)), tief: h?.cloud_cover_low ?? [], mittel: h?.cloud_cover_mid ?? [], hoch: h?.cloud_cover_high ?? [] }];
+  }));
+});

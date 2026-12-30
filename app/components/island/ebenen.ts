@@ -132,7 +132,15 @@ export function useStrassenEbene(karte: { current: MapLibreMap | null }, bereit:
   return { fehlt, laedt: an && !daten && !fehlt };
 }
 
-// --- Bewölkung (vedur.is) als grauer Schleier ---
+// --- Bewölkung (vedur.is) ---
+/** Farbe und Deckkraft zur Bewölkung 0…1: unter 15 % klar, dann von hellem Grau-Blau zu dunklem Schiefer */
+export function wolkenFarbe(n: number): [number, number, number, number] {
+  if (n < 0.15) return [255, 255, 255, 0];
+  const t = Math.min(1, (n - 0.15) / 0.85);
+  const m = (a: number, b: number) => Math.round(a + (b - a) * t);
+  return [m(196, 42), m(204, 50), m(224, 84), Math.round((0.45 + 0.45 * t) * 100) / 100];
+}
+
 export function useWolkenEbene(karte: { current: MapLibreMap | null }, bereit: boolean, an: boolean, ms: number): { fehlt: boolean; laedt: boolean; ohneZeit: boolean } {
   const { daten, fehlt } = useNachladen<Wolken>("/api/island/wolken", an, 30);
   const cv = useRef<HTMLCanvasElement | null>(null);
@@ -158,7 +166,8 @@ export function useWolkenEbene(karte: { current: MapLibreMap | null }, bereit: b
         const n = Math.max(0, wolkenBei(daten, i, lat, lng) ?? 0) / 100;
         const rand = Math.max(0, Math.min(1, (lng - daten.lng0) / 1.5, (ost - lng) / 1.5, (lat - daten.lat0) / 0.6, (nord - lat) / 0.6));
         const k = (y * B + x) * 4;
-        pixel.data[k] = 92; pixel.data[k + 1] = 104; pixel.data[k + 2] = 122; pixel.data[k + 3] = Math.round(n * rand * 0.7 * 255);
+        const [r, g, b, a] = wolkenFarbe(n);
+        pixel.data[k] = r; pixel.data[k + 1] = g; pixel.data[k + 2] = b; pixel.data[k + 3] = Math.round(a * rand * 255);
       }
     }
     ctx.putImageData(pixel, 0, 0);
