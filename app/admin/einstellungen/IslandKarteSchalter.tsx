@@ -23,6 +23,8 @@ const KNOEPFE: [string, Schluessel | null, Schluessel | null][] = [
   ["Einheit km/h – m/s (ein = m/s)", "kEinheit", "meterProSekunde"],
   ["⛶ Vollbild", "kVollbild", "vollbild"],
   ["🌦 Wetterkarten", "wetterkarten", null],
+  ["☁️ Wolken (vedur.is)", "kWolken", "wolken"],
+  ["📈 Meteogramm", "kMeteogramm", "meteogramm"],
   ["📷 Webcams", "kWebcams", "webcams"],
   ["〰️ Erdbeben", "kErdbeben", "erdbeben"],
   ["◎ Isobaren", "kIsobaren", "isobaren"],
