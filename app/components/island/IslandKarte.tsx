@@ -1295,7 +1295,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {wind && zeigeZeit ? (
           <>
             {zeigeVorschau && orteDaten && (
-              <Prognoseleiste daten={orteDaten} ab={Math.floor(indexBei(orteDaten.zeiten, zeitBei(wind.zeiten, t)) + 1e-6)} auswahl={vorschauOrt} mitte={mitte} setAuswahl={setVorschauOrt} windText={(v) => (v == null ? "–" : text(v, einheit))} einheit={einheit === "kmh" ? "km/h" : "m/s"} tx={tx} />
+              <Prognoseleiste daten={orteDaten} ab={Math.floor(indexBei(orteDaten.zeiten, zeitBei(wind.zeiten, t)) + 1e-6)} auswahl={vorschauOrt} mitte={mitte} setAuswahl={setVorschauOrt} windText={(v) => (v == null ? "–" : text(v, einheit))} einheit={einheit === "kmh" ? "km/h" : "m/s"} locale={FORMAT_LOCALE[sprache]} tx={tx} />
             )}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 11 }}>
               <strong style={{ minWidth: 0 }}>{tx("karte.uhr", { zeit: jetztLabel })} <span style={{ fontWeight: 400, color: "#5b7491" }}>{tx("karte.zeitHinweis")}</span></strong>
