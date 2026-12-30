@@ -305,7 +305,7 @@ export type OrtPrognose = {
 export type OrtePrognose = { abgerufen: string; zeiten: string[]; orte: OrtPrognose[] };
 export function orteUrl(orte: Ort[]): string {
   const r = (x: number) => Math.round(x * 1000) / 1000;
-  return `https://api.open-meteo.com/v1/forecast?latitude=${orte.map((o) => r(o.lat)).join(",")}&longitude=${orte.map((o) => r(o.lng)).join(",")}&hourly=weather_code,temperature_2m,precipitation,snowfall,cloud_cover,wind_speed_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=3&timezone=GMT`;
+  return `https://api.open-meteo.com/v1/forecast?latitude=${orte.map((o) => r(o.lat)).join(",")}&longitude=${orte.map((o) => r(o.lng)).join(",")}&hourly=weather_code,temperature_2m,precipitation,snowfall,cloud_cover,wind_speed_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=10&timezone=GMT`;
 }
 type OmOrt = { hourly?: Record<string, (number | null)[] | string[] | undefined> };
 export function parseOrte(orte: Ort[], roh: unknown, abgerufen = new Date().toISOString()): OrtePrognose {
@@ -326,7 +326,7 @@ export function parseOrte(orte: Ort[], roh: unknown, abgerufen = new Date().toIS
     })),
   };
 }
-export const ladeOrte = () => dauerhaft("orte", 3 * 3600_000, async () => parseOrte(ORTE, await json(orteUrl(ORTE))));
+export const ladeOrte = () => dauerhaft("orte10", 3 * 3600_000, async () => parseOrte(ORTE, await json(orteUrl(ORTE))));
 
 // --- Luftdruck für die Hoch- und Tiefdruckzentren (Open-Meteo, 3 Stunden zwischengespeichert) ---
 export const ladeDruck = () => dauerhaft("druck", 3 * 3600_000, async () => parseDruck(await json(druckUrl())));
