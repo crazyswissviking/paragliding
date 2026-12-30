@@ -23,6 +23,10 @@ const KNOEPFE: [string, Schluessel | null, Schluessel | null][] = [
   ["Einheit km/h – m/s (ein = m/s)", "kEinheit", "meterProSekunde"],
   ["⛶ Vollbild", "kVollbild", "vollbild"],
   ["🌦 Wetterkarten", "wetterkarten", null],
+  ["📷 Webcams", "kWebcams", "webcams"],
+  ["〰️ Erdbeben", "kErdbeben", "erdbeben"],
+  ["◎ Isobaren", "kIsobaren", "isobaren"],
+  ["⚠️ Warndreiecke", "kWarnungen", "warnungen"],
   ["🌓 Tag-Nacht-Schatten", "kSchatten", "schatten"],
   ["🌌 Nordlicht", "kNordlicht", "nordlicht"],
   ["🛣 Strassenzustand", "kStrassen", "strassen"],
@@ -30,10 +34,6 @@ const KNOEPFE: [string, Schluessel | null, Schluessel | null][] = [
 
 const WEITERE: [Schluessel, string, string][] = [
   ["gpsFokus", "Beim Laden auf die GPS-Position zoomen", "Aus: die Karte zeigt ganz Island, der Standort erscheint nur als Punkt."],
-  ["warnungen", "Warndreiecke anzeigen", "Warnungen von vedur.is, SafeTravel und umferdin.is (gesperrte Strassen)."],
-  ["webcams", "Webcams auf der Karte", ""],
-  ["erdbeben", "Erdbeben auf der Karte", ""],
-  ["isobaren", "Isobaren auf der Karte", ""],
 ];
 
 export default function IslandKarteSchalter() {

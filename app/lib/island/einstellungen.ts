@@ -38,7 +38,11 @@ export const KARTEN_STANDARD = {
   kSchatten: true,
   kNordlicht: true,
   kStrassen: true,
-  // Ebenen ohne eigenen Knopf
+  kWebcams: true,
+  kErdbeben: true,
+  kIsobaren: true,
+  kWarnungen: true,
+  // Ebenen beim Laden
   warnungen: true, // Warndreiecke
   webcams: true,
   erdbeben: true,
