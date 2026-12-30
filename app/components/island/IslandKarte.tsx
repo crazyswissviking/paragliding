@@ -356,6 +356,10 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   }, [einstellungen.zeitleisteHandy, einstellungen.prognose]);
   const [karteFehler, setKarteFehler] = useState<"" | TextSchluessel>("");
 
+  const [zeigeWebcams, setZeigeWebcams] = useState(einstellungen.webcams);
+  const [zeigeBeben, setZeigeBeben] = useState(einstellungen.erdbeben);
+  const [zeigeIsobaren, setZeigeIsobaren] = useState(einstellungen.isobaren);
+  const [zeigeWarnungen, setZeigeWarnungen] = useState(einstellungen.warnungen);
   const [zeigeSchatten, setZeigeSchatten] = useState(einstellungen.schatten);
   const [zeigeNordlicht, setZeigeNordlicht] = useState(einstellungen.nordlicht);
   const [zeigeStrassen, setZeigeStrassen] = useState(einstellungen.strassen);
@@ -687,13 +691,13 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     const m = karte.current;
     if (!m || !bereit) return;
     const jetzt = Date.now();
-    const features = (einstellungen.erdbeben ? bebenDaten ?? [] : []).map((b) => ({
+    const features = (zeigeBeben ? bebenDaten ?? [] : []).map((b) => ({
       type: "Feature" as const,
       geometry: { type: "Point" as const, coordinates: [b.lng, b.lat] },
       properties: { m: b.m, mText: b.m.toFixed(1), alterH: Math.max(0, (jetzt - Date.parse(b.zeit)) / 3600_000), zeit: b.zeit, ort: b.ort, tiefe: b.tiefe ?? -1, geprueft: b.geprueft },
     }));
     (m.getSource("erdbeben") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
-  }, [bereit, bebenDaten, einstellungen.erdbeben]);
+  }, [bereit, bebenDaten, zeigeBeben]);
   // Zu nah beieinander liegende Symbole: das wichtigere (weiter oben in der Liste) bleibt, die anderen erscheinen beim Hineinzoomen
   const entzerren = useCallback(() => {
     const m = karte.current;
@@ -911,8 +915,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
-    (m.getSource("webcams") as GeoJSONSource | undefined)?.setData(webcamsGeoJson(einstellungen.webcams ? webcams : []));
-  }, [bereit, webcams, einstellungen.webcams]);
+    (m.getSource("webcams") as GeoJSONSource | undefined)?.setData(webcamsGeoJson(zeigeWebcams ? webcams : []));
+  }, [bereit, webcams, zeigeWebcams]);
   useEffect(() => {
     const m = karte.current;
     if (!m || !bereit) return;
@@ -972,14 +976,14 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     const i = indexBei(druck.zeiten, isoZeit);
     const daten = {
       type: "FeatureCollection" as const,
-      features: (i < 0 || !einstellungen.isobaren ? [] : isobaren(druck, i)).map((l) => ({ type: "Feature" as const, properties: { hpa: `${l.hpa}` }, geometry: { type: "LineString" as const, coordinates: l.punkte } })),
+      features: (i < 0 || !zeigeIsobaren ? [] : isobaren(druck, i)).map((l) => ({ type: "Feature" as const, properties: { hpa: `${l.hpa}` }, geometry: { type: "LineString" as const, coordinates: l.punkte } })),
     };
     const quelle = m.getSource("isobaren") as GeoJSONSource | undefined;
     if (quelle) { quelle.setData(daten); return; }
     m.addSource("isobaren", { type: "geojson", data: daten, attribution: "DWD ICON (hPa)" });
     m.addLayer({ id: "isobaren", type: "line", source: "isobaren", paint: { "line-color": "#22304a", "line-width": 1.2, "line-opacity": 0.6 } }, "warnungen-flaeche");
     m.addLayer({ id: "isobaren-text", type: "symbol", source: "isobaren", layout: { "symbol-placement": "line", "text-field": ["get", "hpa"], "text-font": ["Noto Sans Bold"], "text-size": 11, "symbol-spacing": 260 }, paint: { "text-color": "#22304a", "text-halo-color": "#ffffff", "text-halo-width": 1.8 } }, "warnungen-flaeche");
-  }, [bereit, druck, isoZeit, einstellungen.isobaren]);
+  }, [bereit, druck, isoZeit, zeigeIsobaren]);
 
   // Hoch- und Tiefdruck: grosse Buchstaben; liegt ein Zentrum ausserhalb, steht es mit Pfeil am Rand
   useEffect(() => {
@@ -1260,6 +1264,18 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {einstellungen.kStrassen && (
           <button type="button" style={knopf(zeigeStrassen)} aria-pressed={zeigeStrassen} onClick={() => setZeigeStrassen((v) => !v)}>{tx("karte.strassen")}</button>
         )}
+        {einstellungen.kWebcams && (
+          <button type="button" style={knopf(zeigeWebcams)} aria-pressed={zeigeWebcams} onClick={() => setZeigeWebcams((v) => !v)}>{tx("karte.webcams")}</button>
+        )}
+        {einstellungen.kErdbeben && (
+          <button type="button" style={knopf(zeigeBeben)} aria-pressed={zeigeBeben} onClick={() => setZeigeBeben((v) => !v)}>{tx("karte.erdbeben")}</button>
+        )}
+        {einstellungen.kIsobaren && (
+          <button type="button" style={knopf(zeigeIsobaren)} aria-pressed={zeigeIsobaren} onClick={() => setZeigeIsobaren((v) => !v)}>{tx("karte.isobaren")}</button>
+        )}
+        {einstellungen.kWarnungen && (
+          <button type="button" style={knopf(zeigeWarnungen)} aria-pressed={zeigeWarnungen} onClick={() => setZeigeWarnungen((v) => !v)}>{tx("karte.warnungen")}</button>
+        )}
         {einstellungen.kEinheit && (
           <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
         )}
@@ -1274,7 +1290,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
           📍 {tx(standortStatus === "verweigert" ? "karte.standortVerweigert" : standortStatus === "ausserhalb" ? "karte.standortAusserhalb" : "karte.standortFehler")}
         </div>
       )}
-      {einstellungen.warnungen && <Warndreiecke warnungen={warnDaten?.warnungen ?? []} vedurFehlt={warnStatus === "fehler"} sprache={sprache} tx={tx} />}
+      {zeigeWarnungen && <Warndreiecke warnungen={warnDaten?.warnungen ?? []} vedurFehlt={warnStatus === "fehler"} sprache={sprache} tx={tx} />}
       {zeigeNordlicht && (
         <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : tx("nordlicht.kp", { kp: nacht.kp == null ? "?" : Math.round(nacht.kp) })}</div>
       )}
