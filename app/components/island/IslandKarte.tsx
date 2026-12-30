@@ -1197,6 +1197,14 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const jetztLabel = wind ? stundeLabel(zeitBei(wind.zeiten, t), sprache) : "";
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
 
+  // Zur nächsten oder vorherigen vollen Stunde, begrenzt auf die Zeitleiste
+  const stundenSchritt = (richtung: 1 | -1) => {
+    setSpielt(false);
+    setT((x) => Math.max(start, Math.min(max, richtung > 0 ? Math.floor(x + 1e-6) + 1 : Math.ceil(x - 1e-6) - 1)));
+  };
+  // \uFE0E: Pfeile als Text statt als Emoji (iPhone)
+  const schrittKnopf: React.CSSProperties = { ...knopf(false), flex: "none", width: 44, height: 32, padding: 0, fontSize: 13, touchAction: "manipulation" };
+
   const hinweisStil: React.CSSProperties = { alignSelf: "flex-start", maxWidth: "100%", background: "rgba(255,255,255,0.96)", color: "#0b1b2e", borderRadius: 12, padding: "4px 10px", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 4px rgba(0,0,0,.3)" };
 
   return (
@@ -1355,7 +1363,11 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
                 <button type="button" onClick={() => { setSpielt(false); setT(start); }} style={{ ...knopf(t === start), padding: "1px 8px", fontSize: 11 }}>{tx("karte.jetzt")}</button>
               </span>
             </div>
-            <input type="range" min={0} max={Math.round((max - start) * SCHRITTE_PRO_STUNDE)} step={1} value={Math.round((t - start) * SCHRITTE_PRO_STUNDE)} onChange={(e) => { setSpielt(false); setT(aufSchritt(start + Number(e.target.value) / SCHRITTE_PRO_STUNDE)); }} aria-label={tx("karte.stunde")} style={{ display: "block", width: "100%", height: 16, margin: "2px 0" }} />
+            <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "3px 0" }}>
+              <button type="button" disabled={t <= start} onClick={() => stundenSchritt(-1)} aria-label={tx("karte.stundeZurueck")} title={tx("karte.stundeZurueck")} style={{ ...schrittKnopf, opacity: t <= start ? 0.4 : 1 }}>{"◀\uFE0E"}</button>
+              <input type="range" min={0} max={Math.round((max - start) * SCHRITTE_PRO_STUNDE)} step={1} value={Math.round((t - start) * SCHRITTE_PRO_STUNDE)} onChange={(e) => { setSpielt(false); setT(aufSchritt(start + Number(e.target.value) / SCHRITTE_PRO_STUNDE)); }} aria-label={tx("karte.stunde")} style={{ flex: 1, minWidth: 0, height: 30, margin: 0 }} />
+              <button type="button" disabled={t >= max} onClick={() => stundenSchritt(1)} aria-label={tx("karte.stundeVor")} title={tx("karte.stundeVor")} style={{ ...schrittKnopf, opacity: t >= max ? 0.4 : 1 }}>{"▶\uFE0E"}</button>
+            </div>
           </>
         ) : !wind ? (
           <div style={{ fontSize: 13, color: "#5b7491" }}>{fehler.length ? tx("karte.keinWind") : tx("karte.windLaedt")}</div>

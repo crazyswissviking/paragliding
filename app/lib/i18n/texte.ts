@@ -259,6 +259,8 @@ export const TEXTE = {
   "karte.windLaedt": s("Windprognose wird geladen …", "Loading wind forecast …", "Hleð vindaspá …"),
   "karte.staerke": s("Windstärke ({einheit}):", "Wind speed ({einheit}):", "Vindhraði ({einheit}):"),
   "karte.menueAus": s("✕ Menü", "✕ Menu", "✕ Valmynd"),
+  "karte.stundeZurueck": s("Eine Stunde zurück", "Back one hour", "Einni klukkustund aftur"),
+  "karte.stundeVor": s("Eine Stunde vor", "Forward one hour", "Einni klukkustund áfram"),
   "karte.abspielen": s("▶ Abspielen", "▶ Play", "▶ Spila"),
   "karte.pause": s("❚❚ Pause", "❚❚ Pause", "❚❚ Hlé"),
   "karte.zurueckJetzt": s("Zurück zu jetzt", "Back to now", "Aftur að núna"),
