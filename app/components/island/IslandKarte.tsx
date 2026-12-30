@@ -1,6 +1,7 @@
 "use client";
 // Flugwind-Karte Island: animierte Windpartikel (Open-Meteo Raster, 7 Tage), Wetterstationen (Vegagerðin, Veðurstofa Íslands) mit Windpfeilen und Webcams (Vegagerðin).
 // Kartenbibliothek: MapLibre GL JS; Basiskarte: OpenFreeMap (OpenStreetMap-Daten).
+import { NORDLICHT_STUFEN } from "../../lib/island/nordlicht";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AttributionControl, GeoJSONSource, Map as MapLibreMap, Marker, NavigationControl, Popup } from "maplibre-gl";
 import type { CanvasSource, MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
@@ -11,7 +12,7 @@ import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } f
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import Warndreiecke from "./Warndreiecke";
 import Meteogramm from "./Meteogramm";
-import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene, useWolkenEbene, wolkenFarbe } from "./ebenen";
+import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene, useWolkenEbene, WOLKEN_STUFEN } from "./ebenen";
 import type { KartenEinstellungen } from "../../lib/island/einstellungen";
 import Wetterkarten from "./Wetterkarten";
 import { iconZeile } from "./iconZeile";
@@ -209,6 +210,8 @@ const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo bei 1×
 const TEMPI = [0.5, 1, 2, 4];
 const MENUE_STIL: React.CSSProperties = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, width: "min(340px, 100%)", flexBasis: "100%", maxHeight: "60dvh", overflowY: "auto", padding: 8, background: "rgba(255,255,255,0.96)", borderRadius: 16, boxShadow: "0 6px 24px rgba(0,0,0,0.3)" };
 const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1200px)";
+
+const quadrat = (f: number[]) => ({ display: "inline-block", width: 10, height: 10, background: `rgba(${f.join(",")})` });
 
 export default function IslandKarte({ einstellungen }: { einstellungen: KartenEinstellungen }) {
   const { sprache, t: tx } = useT();
@@ -1311,13 +1314,14 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
           <div role="status" style={hinweisStil}>{tx(wolkenStand.fehlt ? "wolken.fehlt" : wolkenStand.laedt ? "wolken.laedt" : wolkenStand.ohneZeit ? "wolken.ohneZeit" : "wolken.quelle")}
             {!wolkenStand.fehlt && !wolkenStand.laedt && !wolkenStand.ohneZeit && (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 3, marginLeft: 6 }}>
-                {[30, 60, 100].map((n) => <span key={n} title={`${n} %`} style={{ width: 14, height: 9, borderRadius: 3, background: `rgba(${wolkenFarbe(n / 100).slice(0, 3).join(",")},${wolkenFarbe(n / 100)[3]})` }} />)}
-                <span style={{ fontWeight: 400 }}>30 · 60 · 100 %</span>
+                {WOLKEN_STUFEN.map(({ ab, farbe }) => <span key={ab} style={{ display: "inline-flex", alignItems: "center", gap: 2, fontWeight: 400 }}><span style={quadrat(farbe)} />{ab}</span>)}
+                <span style={{ fontWeight: 400 }}>%+</span>
               </span>
             )}</div>
         )}
       {zeigeNordlicht && (
-        <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : nacht.kp == null ? tx("nordlicht.ohneKp") : tx("nordlicht.kp", { kp: Math.round(nacht.kp) })}</div>
+        <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : nacht.kp == null ? tx("nordlicht.ohneKp") : tx("nordlicht.kp", { kp: Math.round(nacht.kp) })}
+          {!nacht.fehlt && nacht.dunkel && <span style={{ display: "inline-flex", gap: 2, marginLeft: 6, verticalAlign: "middle" }}>{NORDLICHT_STUFEN.map((f, n) => <span key={n} style={quadrat(f)} />)}</span>}</div>
       )}
       {zeigeStrassen && !versteckt && (
         <div role="status" style={hinweisStil}>

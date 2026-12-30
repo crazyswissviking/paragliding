@@ -32,21 +32,23 @@ export function wolkenBei(w: Wolken, i: number, lat: number, lng: number): numbe
 
 export type Farbe = [number, number, number, number]; // r, g, b, Deckkraft 0…1
 const klemme = (x: number) => Math.max(0, Math.min(1, x));
-const ueber = (unten: Farbe, oben: Farbe): Farbe => {
-  const a = oben[3] + unten[3] * (1 - oben[3]);
-  if (!a) return [0, 0, 0, 0];
-  const m = (i: 0 | 1 | 2) => (oben[i] * oben[3] + unten[i] * unten[3] * (1 - oben[3])) / a;
-  return [m(0), m(1), m(2), a];
-};
+/** Farbe des Nachtschattens nach Sonnenhöhe */
+export const nachtFarbe = (sonne: number): Farbe => [8, 18, 46, klemme((-sonne - 0.8) / 11) * 0.5];
 
-/** Farbe eines Punkts: Nachtschatten nach Sonnenhöhe, darauf Wolken (grau) und freie Sicht aufs Nordlicht (grün) */
-export function nachtFarbe(sonne: number, schatten: boolean, nordlicht: { wolken: number; kp: number; rand?: number } | null): Farbe {
-  let farbe: Farbe = schatten ? [8, 18, 46, klemme((-sonne - 0.8) / 11) * 0.5] : [0, 0, 0, 0];
-  if (!nordlicht) return farbe;
-  const dunkel = klemme((-sonne - 6) / 6) * klemme(nordlicht.rand ?? 1); // zum Rand des Datengebiets auslaufen
-  if (!dunkel) return farbe;
-  const bedeckt = klemme(nordlicht.wolken / 100);
-  farbe = ueber(farbe, [150, 162, 184, dunkel * bedeckt * 0.45]);
-  const staerke = klemme(0.3 + nordlicht.kp / 7);
-  return ueber(farbe, [60, 235, 140, dunkel * (1 - bedeckt) ** 2 * staerke * 0.75]);
+/** Stufen der Nordlicht-Quadrate: freie Sicht (grün, je heller desto besser) oder von Wolken verdeckt (grau) */
+export const NORDLICHT_STUFEN: Farbe[] = [
+  [86, 92, 112, 0.82], // bedeckt
+  [20, 92, 70, 0.7],
+  [14, 150, 82, 0.82],
+  [40, 214, 98, 0.9],
+  [170, 255, 60, 0.96], // klar und starke Aktivität
+];
+
+/** Stufe eines Quadrats, null solange es nicht dunkel genug ist */
+export function nordlichtStufe(sonne: number, wolken: number, kp: number): number | null {
+  if (sonne > -8) return null;
+  const bedeckt = klemme(wolken / 100);
+  if (bedeckt >= 0.7) return 0;
+  const chance = (1 - bedeckt) * klemme(0.3 + kp / 7);
+  return chance >= 0.6 ? 4 : chance >= 0.4 ? 3 : chance >= 0.22 ? 2 : 1;
 }
