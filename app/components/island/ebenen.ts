@@ -76,7 +76,10 @@ export function useNachtEbene(karte: { current: MapLibreMap | null }, bereit: bo
   return { kp, dunkel: sonnenHoehe(zeit, 64.9, -19) < -6, fehlt: fehlt || (!!daten && (!daten.kp || !daten.wolken)) };
 }
 
-export const STRASSEN_FARBEN = ["#8d99a6", "#1f9d55", "#e6b800", "#f07c1f", "#d93025"];
+// Farben und Ränder der Legende auf umferdin.is, Reihenfolge wie Stufe
+export const STRASSEN_FARBEN = ["#777777", "#00d23c", "#0096ff", "#0026d5", "#c33cff", "#d1dfee", "#ffffff", "#fedd00", "#ffa800", "#ff0000"];
+export const STRASSEN_RAENDER = ["#3e3e3e", "#018613", "#0624d7", "#031066", "#500db5", "#031066", "#0092ff", "#b59200", "#bf5c00", "#8c1400"];
+const nachStufe = (farben: string[]) => ["match", ["get", "stufe"], ...farben.slice(1).flatMap((farbe, i) => [i + 1, farbe]), farben[0]] as unknown as string;
 
 export function useStrassenEbene(karte: { current: MapLibreMap | null }, bereit: boolean, an: boolean, tx: (k: TextSchluessel) => string) {
   const { daten, fehlt } = useNachladen<{ strassen: Strasse[] }>("/api/island/strassen", an, 10);
@@ -97,10 +100,10 @@ export function useStrassenEbene(karte: { current: MapLibreMap | null }, bereit:
     m.addSource("strassen", { type: "geojson", data: sammlung, attribution: "Vegagerðin (CC BY 4.0)" });
     const vor = m.getLayer("startplaetze") ? "startplaetze" : undefined;
     const breite = ["interpolate", ["linear"], ["zoom"], 5, 1.8, 9, 4, 12, 7] as const;
-    m.addLayer({ id: "strassen-rand", type: "line", source: "strassen", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 3.4, 9, 6.5, 12, 10], "line-opacity": 0.8 } }, vor);
+    m.addLayer({ id: "strassen-rand", type: "line", source: "strassen", layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["get", "stufe"] }, paint: { "line-color": nachStufe(STRASSEN_RAENDER), "line-width": ["interpolate", ["linear"], ["zoom"], 5, 3.4, 9, 6.5, 12, 10] } }, vor);
     m.addLayer({
       id: "strassen", type: "line", source: "strassen", layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["get", "stufe"] },
-      paint: { "line-color": ["match", ["get", "stufe"], 1, STRASSEN_FARBEN[1], 2, STRASSEN_FARBEN[2], 3, STRASSEN_FARBEN[3], 4, STRASSEN_FARBEN[4], STRASSEN_FARBEN[0]], "line-width": [...breite] as unknown as number },
+      paint: { "line-color": nachStufe(STRASSEN_FARBEN), "line-width": [...breite] as unknown as number },
     }, vor);
     sichtbar();
   }, [karte, bereit, an, daten]);

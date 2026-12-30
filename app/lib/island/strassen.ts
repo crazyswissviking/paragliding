@@ -3,14 +3,15 @@ export type Punkt = [number, number]; // [Länge, Breite]
 export type Abschnitt = { id: number; linie: Punkt[] };
 export type Zustand = { id: number; code: string; name: string };
 export type Strasse = { name: string; code: string; stufe: Stufe; linie: Punkt[] };
-export type Stufe = 0 | 1 | 2 | 3 | 4; // 0 ohne Winterdienst/unbekannt, 1 frei, 2 winterlich, 3 sehr schwierig, 4 gesperrt
+// Zustände wie in der Legende von umferdin.is (höher = wird weiter oben gezeichnet)
+export type Stufe = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
-export const stufeVon = (code: string): Stufe =>
-  code === "GREIDFAERT" ? 1
-  : ["HALKUBLETTIR", "HALKA", "KRAP", "SNJOTHEKJA"].includes(code) ? 2
-  : code === "FLUGHALT" || code === "THAEFINGUR" ? 3
-  : code === "LOKAD" || code === "OFAERT_VEDUR" ? 4
-  : 0;
+const STUFEN: Record<string, Stufe> = {
+  GREIDFAERT: 1, HALKUBLETTIR: 2, HALKA: 3, FLUGHALT: 4, KRAP: 5, SNJOTHEKJA: 6,
+  THAEFINGUR: 7, THUNGFAERT: 8, LOKAD: 9, OFAERT_VEDUR: 9, OFAERT_ANNAD: 9,
+};
+/** 0 = ohne Winterdienst oder unbekannt */
+export const stufeVon = (code: string): Stufe => STUFEN[code] ?? 0;
 
 const inIsland = (x: number, y: number) => x > -26 && x < -12 && y > 62.5 && y < 67.5;
 

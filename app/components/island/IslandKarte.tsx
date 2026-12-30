@@ -10,7 +10,7 @@ import { wetterSymbol, type StundenWetter } from "../../lib/island/wettersymbol"
 import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } from "./symbole";
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import Warndreiecke from "./Warndreiecke";
-import { STRASSEN_FARBEN, useNachtEbene, useStrassenEbene } from "./ebenen";
+import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene } from "./ebenen";
 import type { KartenEinstellungen } from "../../lib/island/einstellungen";
 import Wetterkarten from "./Wetterkarten";
 import { iconZeile } from "./iconZeile";
@@ -1280,9 +1280,9 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
       )}
       {zeigeStrassen && !versteckt && (
         <div role="status" style={hinweisStil}>
-          {strassen.fehlt ? tx("strasse.fehlt") : strassen.laedt ? tx("strasse.laedt") : ([1, 2, 3, 4, 0] as const).map((n) => (
+          {strassen.fehlt ? tx("strasse.fehlt") : strassen.laedt ? tx("strasse.laedt") : ([1, 2, 3, 4, 5, 6, 7, 8, 9, 0] as const).map((n) => (
             <span key={n} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginRight: 8, whiteSpace: "nowrap" }}>
-              <span style={{ width: 14, height: 4, borderRadius: 2, background: STRASSEN_FARBEN[n] }} />{tx(`strasse.legende${n}`)}
+              <span style={{ width: 16, height: 7, borderRadius: 4, boxSizing: "border-box", background: STRASSEN_FARBEN[n], border: `1.5px solid ${STRASSEN_RAENDER[n]}` }} />{tx(`strasse.legende${n}`)}
             </span>
           ))}
         </div>
