@@ -17,7 +17,7 @@ export type Zentrum = { art: "hoch" | "tief"; lat: number; lng: number; hpa: num
 export function druckUrl(): string {
   const G = DRUCK_GITTER, lat: number[] = [], lng: number[] = [];
   for (let j = 0; j < G.ny; j++) for (let i = 0; i < G.nx; i++) { lat.push(G.lat0 + j * G.dlat); lng.push(G.lng0 + i * G.dlng); }
-  return `https://api.open-meteo.com/v1/forecast?latitude=${lat.join(",")}&longitude=${lng.join(",")}&models=icon_seamless&hourly=pressure_msl,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&forecast_days=3&timezone=GMT`;
+  return `https://api.open-meteo.com/v1/forecast?latitude=${lat.join(",")}&longitude=${lng.join(",")}&models=icon_seamless&hourly=pressure_msl,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&forecast_days=8&timezone=GMT`;
 }
 
 export function parseDruck(roh: unknown, abgerufen = new Date().toISOString()): DruckRaster {

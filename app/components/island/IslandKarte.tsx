@@ -1,5 +1,5 @@
 "use client";
-// Flugwind-Karte Island: animierte Windpartikel (Open-Meteo Raster, 48 h), Wetterstationen (Vegagerðin, Veðurstofa Íslands) mit Windpfeilen und Webcams (Vegagerðin).
+// Flugwind-Karte Island: animierte Windpartikel (Open-Meteo Raster, 7 Tage), Wetterstationen (Vegagerðin, Veðurstofa Íslands) mit Windpfeilen und Webcams (Vegagerðin).
 // Kartenbibliothek: MapLibre GL JS; Basiskarte: OpenFreeMap (OpenStreetMap-Daten).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AttributionControl, GeoJSONSource, Map as MapLibreMap, Marker, NavigationControl, Popup } from "maplibre-gl";
@@ -147,7 +147,7 @@ const stundeLabel = (iso: string, sprache: Sprache) => {
 };
 
 const SVG = "http://www.w3.org/2000/svg";
-// kleine Kurve: Wind (blau) und Böen (orange) über 48 h, senkrechte Linie = gewählte Stunde
+// kleine Kurve: Wind (blau) und Böen (orange) über die ganze Prognose, senkrechte Linie = gewählte Stunde
 function verlaufSvg(v: Verlauf, gewaehlt: number, e: Einheit): SVGSVGElement {
   const B = 236, H = 64, L = 26, O = 6, U = 14;
   const svg = document.createElementNS(SVG, "svg");
@@ -171,7 +171,7 @@ function verlaufSvg(v: Verlauf, gewaehlt: number, e: Einheit): SVGSVGElement {
   neu("text", { x: "0", y: String(H - U), "font-size": "9", fill: "#5b7491" }, "0");
   v.zeiten.forEach((z, i) => {
     const h = Number(z.slice(11, 13));
-    if (h % 12 === 0) neu("text", { x: String(x(i)), y: String(H - 3), "font-size": "9", "text-anchor": "middle", fill: "#5b7491" }, h === 0 ? z.slice(8, 10) + "." : "12");
+    if (h === 0 || (h === 12 && n <= 72)) neu("text", { x: String(x(i)), y: String(H - 3), "font-size": "9", "text-anchor": "middle", fill: "#5b7491" }, h === 0 ? z.slice(8, 10) + "." : "12");
   });
   const pfad = (a: (number | null)[]) => {
     let d = "", offen = false;
@@ -203,6 +203,7 @@ const RAND_CSS = `
 .ik-karte .maplibregl-ctrl-top-right,.ik-karte .maplibregl-ctrl-bottom-right{right:var(--s-r)}
 .ik-karte .maplibregl-popup{z-index:1} /* über den Windpartikeln */
 .ik-versteckt .maplibregl-ctrl-top-right{display:none}`;
+const STUNDEN_VORAUS = 7 * 24; // Länge der Zeitleiste ab jetzt
 const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo bei 1×
 const TEMPI = [0.5, 1, 2, 4];
 const MENUE_STIL: React.CSSProperties = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, width: "min(340px, 100%)", flexBasis: "100%", maxHeight: "60dvh", overflowY: "auto", padding: 8, background: "rgba(255,255,255,0.96)", borderRadius: 16, boxShadow: "0 6px 24px rgba(0,0,0,0.3)" };
@@ -337,7 +338,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     m.on("moveend", f);
     return () => { m.off("moveend", f); };
   }, [bereit, zeigeVorschau]);
-  const letzteStunde = wind ? wind.zeiten.length - 1 : 0;
+  const letzteStunde = wind ? Math.min(wind.zeiten.length - 1, Math.floor(start) + STUNDEN_VORAUS) : 0;
   useEffect(() => {
     if (!spielt || letzteStunde <= start) return;
     // Schneller = grössere Schritte (nicht häufiger zeichnen), langsamer = längere Pausen
@@ -1180,7 +1181,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     } catch { ersatz(); }
   };
 
-  const max = wind ? wind.zeiten.length - 1 : 0;
+  const max = letzteStunde;
   const jetztLabel = wind ? stundeLabel(zeitBei(wind.zeiten, t), sprache) : "";
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
 
@@ -1292,7 +1293,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
       )}
       {zeigeWarnungen && <Warndreiecke warnungen={warnDaten?.warnungen ?? []} vedurFehlt={warnStatus === "fehler"} sprache={sprache} tx={tx} />}
       {zeigeNordlicht && (
-        <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : tx("nordlicht.kp", { kp: nacht.kp == null ? "?" : Math.round(nacht.kp) })}</div>
+        <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : nacht.kp == null ? tx("nordlicht.ohneKp") : tx("nordlicht.kp", { kp: Math.round(nacht.kp) })}</div>
       )}
       {zeigeStrassen && !versteckt && (
         <div role="status" style={hinweisStil}>

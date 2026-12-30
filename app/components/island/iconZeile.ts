@@ -12,7 +12,7 @@ export function iconZeile(lat: number, lng: number, zeit: string, beschreiben: (
     e.replaceChildren(k, wert);
   };
   zeigen("…");
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lng.toFixed(3)}&models=icon_seamless&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=2&timezone=GMT`;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lng.toFixed(3)}&models=icon_seamless&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&forecast_days=8&timezone=GMT`;
   fetch(url)
     .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<Antwort>; })
     .then((d) => {
