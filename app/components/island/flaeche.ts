@@ -1,50 +1,55 @@
-// Farbfläche (Niederschlag) auf einem Canvas über der Karte: grob rechnen, weich hochskalieren.
-import type { Map as MapLibreMap } from "maplibre-gl";
+// Weiche Farbflächen (Bewölkung, Niederschlag) als Kartenebene. Als Ebene legen sie sich in der 3D-Ansicht über das Gelände.
+import type { CanvasSource, Map as MapLibreMap } from "maplibre-gl";
 
 export type Farbe = [number, number, number, number]; // r, g, b, Deckkraft 0…1
+type Raster = { lat0: number; lng0: number; dlat: number; dlng: number; ny: number; nx: number };
 
-/** Zeichnet die Fläche und folgt der Karte; `farbeBei` = null leert sie. Rückgabe: Aufräumen. */
-export function flaecheZeichnen(cv: HTMLCanvasElement, m: MapLibreMap, farbeBei: ((lat: number, lng: number) => Farbe | null) | null): (() => void) | undefined {
-  const ctx = cv.getContext("2d");
-  if (!ctx) return;
-  if (!farbeBei) { ctx.clearRect(0, 0, cv.width, cv.height); return; }
-  const ZELLE = 8;
-  const klein = document.createElement("canvas");
-  const kctx = klein.getContext("2d");
-  if (!kctx) return;
-  let raf = 0;
-  const zeichne = () => {
-    const w = cv.clientWidth, h = cv.clientHeight;
-    if (!w || !h) return;
-    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    const sp = Math.ceil(w / ZELLE), ze = Math.ceil(h / ZELLE);
-    klein.width = sp; klein.height = ze;
-    const bild = kctx.createImageData(sp, ze);
-    for (let y = 0; y < ze; y++) {
-      for (let x = 0; x < sp; x++) {
-        const ll = m.unproject([x * ZELLE + ZELLE / 2, y * ZELLE + ZELLE / 2]);
-        const c = farbeBei(ll.lat, ll.lng);
-        if (!c) continue;
-        const i = (y * sp + x) * 4;
-        bild.data[i] = c[0]; bild.data[i + 1] = c[1]; bild.data[i + 2] = c[2]; bild.data[i + 3] = Math.round(c[3] * 255);
-      }
-    }
-    kctx.putImageData(bild, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(klein, 0, 0, sp, ze, 0, 0, sp * ZELLE, ze * ZELLE);
-  };
-  const plane = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(zeichne); };
-  plane();
-  m.on("move", plane);
-  m.on("resize", plane);
-  const ro = new ResizeObserver(plane);
-  ro.observe(cv);
-  return () => {
-    cancelAnimationFrame(raf);
-    ro.disconnect();
-    m.off("move", plane);
-    m.off("resize", plane);
-  };
+const merkY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+const B = 360, RAND = 0.03; // Bildbreite; weich auslaufender Rand als Anteil
+
+// Bildebenen von unten nach oben, darüber liegen Regionen, Warnungen und Symbole
+const REIHENFOLGE = ["nacht", "aurora", "wolken", "regen", "regionen-flaeche"];
+/** Ebene, vor der die Bildebene `id` eingefügt wird */
+export const ebeneDarueber = (m: MapLibreMap, id: string) => REIHENFOLGE.slice(REIHENFOLGE.indexOf(id) + 1).find((x) => m.getLayer(x));
+
+/** Geändertes Canvas in die Karte übernehmen */
+export function bildHochladen(m: MapLibreMap, id: string) {
+  const quelle = m.getSource(id) as CanvasSource | undefined;
+  quelle?.play();
+  quelle?.pause();
+  // In 3D merkt sich die Karte fertige Geländekacheln. Erst eine Stiländerung zeichnet sie mit dem neuen Bild.
+  if (m.getTerrain() && m.getLayer(id)) m.setPaintProperty(id, "raster-opacity", m.getPaintProperty(id, "raster-opacity") === 1 ? 0.999 : 1);
 }
+
+export function zeichneFlaeche(m: MapLibreMap, id: string, bild: HTMLCanvasElement, g: Raster, farbe: (lat: number, lng: number) => Farbe | null) {
+  const sued = g.lat0, nord = g.lat0 + (g.ny - 1) * g.dlat, west = g.lng0, ost = g.lng0 + (g.nx - 1) * g.dlng;
+  const oben = merkY(nord), unten = merkY(sued);
+  const H = Math.round((B * (oben - unten)) / (((ost - west) * Math.PI) / 180));
+  bild.width = B; bild.height = H;
+  const ctx = bild.getContext("2d");
+  if (!ctx) return;
+  const pixel = ctx.createImageData(B, H);
+  for (let y = 0; y < H; y++) {
+    // Zeilen gleichmässig in Mercator, sonst verrutscht die Fläche nach Norden
+    const lat = (Math.atan(Math.sinh(oben + ((unten - oben) * (y + 0.5)) / H)) * 180) / Math.PI;
+    for (let x = 0; x < B; x++) {
+      const c = farbe(lat, west + ((ost - west) * (x + 0.5)) / B);
+      if (!c) continue;
+      const rand = Math.min(1, Math.min(x + 0.5, B - x - 0.5) / (B * RAND), Math.min(y + 0.5, H - y - 0.5) / (H * RAND));
+      const k = (y * B + x) * 4;
+      pixel.data[k] = c[0]; pixel.data[k + 1] = c[1]; pixel.data[k + 2] = c[2]; pixel.data[k + 3] = Math.round(c[3] * rand * 255);
+    }
+  }
+  ctx.putImageData(pixel, 0, 0);
+  if (!m.getLayer(id)) {
+    m.addSource(id, { type: "canvas", canvas: bild, coordinates: [[west, nord], [ost, nord], [ost, sued], [west, sued]], animate: false });
+    m.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": 1 } }, ebeneDarueber(m, id));
+  }
+  bildHochladen(m, id);
+  m.setLayoutProperty(id, "visibility", "visible");
+}
+
+export const ebeneAus = (m: MapLibreMap, id: string) => { if (m.getLayer(id)) m.setLayoutProperty(id, "visibility", "none"); };
+
+/** Farbverlauf für die Legende, mit derselben Deckkraft wie auf der Karte */
+export const verlaufCss = (farben: (Farbe | null)[]) => `linear-gradient(90deg, ${farben.map((c) => (c ? `rgba(${c.slice(0, 3).map(Math.round).join(",")},${c[3].toFixed(2)})` : "rgba(255,255,255,0)")).join(", ")})`;

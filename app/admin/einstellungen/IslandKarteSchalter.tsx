@@ -24,6 +24,7 @@ const KNOEPFE: [string, Schluessel | null, Schluessel | null][] = [
   ["⛶ Vollbild", "kVollbild", "vollbild"],
   ["🌦 Wetterkarten", "wetterkarten", null],
   ["☁️ Wolken (vedur.is)", "kWolken", "wolken"],
+  ["⛰ 3D-Ansicht", "k3d", "ansicht3d"],
   ["📈 Meteogramm", "kMeteogramm", "meteogramm"],
   ["📷 Webcams", "kWebcams", "webcams"],
   ["〰️ Erdbeben", "kErdbeben", "erdbeben"],
