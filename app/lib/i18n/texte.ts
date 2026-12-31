@@ -368,6 +368,8 @@ export const TEXTE = {
   "meteo.aria": s("Meteogramm für {ort}: Wolken, Temperatur, Niederschlag, Wind", "Meteogram for {ort}: clouds, temperature, precipitation, wind", "Veðurrit fyrir {ort}"),
   "karte.webcams": s("📷 Webcams", "📷 Webcams", "📷 Vefmyndavélar"),
   "karte.erdbeben": s("〰️ Erdbeben", "〰️ Quakes", "〰️ Skjálftar"),
+  "karte.ansicht3d": s("⛰ 3D", "⛰ 3D", "⛰ 3D"),
+  "karte.hinweis3d": s("⛰ Höhen {faktor}× überhöht · Kompass ziehen zum Drehen und Neigen", "⛰ Heights exaggerated {faktor}× · drag the compass to rotate and tilt", "⛰ Hæðir ýktar {faktor}× · dragðu áttavitann til að snúa og halla"),
   "karte.isobaren": s("◎ Isobaren", "◎ Isobars", "◎ Þrýstilínur"),
   "karte.warnungen": s("⚠️ Warnungen", "⚠️ Warnings", "⚠️ Viðvaranir"),
   "karte.strassen": s("🛣 Strassen", "🛣 Roads", "🛣 Vegir"),

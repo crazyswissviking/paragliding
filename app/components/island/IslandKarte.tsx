@@ -3,7 +3,7 @@
 // Kartenbibliothek: MapLibre GL JS; Basiskarte: OpenFreeMap (OpenStreetMap-Daten).
 import { istStark, nordlichtStufen } from "../../lib/island/nordlicht";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AttributionControl, GeoJSONSource, Map as MapLibreMap, Marker, NavigationControl, Popup } from "maplibre-gl";
+import { AttributionControl, GeoJSONSource, Map as MapLibreMap, Marker, NavigationControl, Point, Popup } from "maplibre-gl";
 import type { CanvasSource, MapGeoJSONFeature, MapMouseEvent, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Station, WindRaster, RegenRaster, Webcam, StationsPrognose, OrtePrognose, Warnung, Erdbeben } from "../../lib/island/daten";
@@ -12,7 +12,7 @@ import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } f
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import Warndreiecke from "./Warndreiecke";
 import Meteogramm from "./Meteogramm";
-import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene, useWolkenEbene, WOLKEN_STUFEN } from "./ebenen";
+import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene, useWolkenEbene, WOLKEN_LEGENDE, wolkenFarbe } from "./ebenen";
 import type { KartenEinstellungen } from "../../lib/island/einstellungen";
 import Wetterkarten from "./Wetterkarten";
 import { iconZeile } from "./iconZeile";
@@ -22,7 +22,8 @@ import { indexMap, mitPrognose, verlauf, type StationAnzeige, type Verlauf } fro
 import { REGEN_LEGENDE, regenBei, regenFarbe } from "../../lib/island/regen";
 import { DRUCK_GITTER, druckZentren, grosswindBei, type DruckRaster } from "../../lib/island/druck";
 import { isobaren } from "../../lib/island/isobaren";
-import { flaecheZeichnen } from "./flaeche";
+import { bildHochladen, ebeneAus, verlaufCss, zeichneFlaeche } from "./flaeche";
+import { useAnsicht3d } from "./ansicht3d";
 import Prognoseleiste, { naechsterOrt } from "./Prognoseleiste";
 import { rasterGrenzen, windBild, windBildEcken } from "./windflaeche";
 import { useT } from "../../lib/i18n/client";
@@ -204,7 +205,7 @@ const RAND_CSS = `
 .ik-karte .maplibregl-ctrl-top-left,.ik-karte .maplibregl-ctrl-bottom-left{left:var(--s-l)}
 .ik-karte .maplibregl-ctrl-top-right,.ik-karte .maplibregl-ctrl-bottom-right{right:var(--s-r)}
 .ik-karte .maplibregl-popup{z-index:1} /* über den Windpartikeln */
-.ik-versteckt .maplibregl-ctrl-top-right{display:none}`;
+.ik-versteckt .maplibregl-ctrl-top-right>:not(:has(.maplibregl-ctrl-compass)){display:none} /* der Kompass der 3D-Ansicht bleibt */`;
 const STUNDEN_VORAUS = 7 * 24; // Länge der Zeitleiste ab jetzt
 const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo bei 1×
 const TEMPI = [0.5, 1, 2, 4];
@@ -219,7 +220,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const huelle = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const regenCanvas = useRef<HTMLCanvasElement>(null);
+  const regenCanvas = useRef<HTMLCanvasElement | null>(null); // Bild der Regenfläche
   const karte = useRef<MapLibreMap | null>(null);
   const windRef = useRef<WindRaster | null>(null);
   const tRef = useRef(0);
@@ -379,6 +380,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const wolkenAn = zeigeWolken && !(zeigeNordlicht && nacht.dunkel);
   const wolkenStand = useWolkenEbene(karte, bereit, wolkenAn, kartenZeit);
   useEffect(() => { meteoRef.current = zeigeMeteo; }, [zeigeMeteo]);
+  const [zeige3d, setZeige3d] = useState(einstellungen.ansicht3d);
+  const hoehenFaktor = useAnsicht3d(karte, bereit, zeige3d, () => standortMarker.current?.getLngLat().toArray() ?? null);
   const strassen = useStrassenEbene(karte, bereit, zeigeStrassen, tx);
 
   // Daten laden
@@ -939,12 +942,12 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
 
   // Niederschlag: Farbfläche aus dem Modellraster (gleiche Zeit wie der Wind)
   useEffect(() => {
-    const cv = regenCanvas.current, m = karte.current;
-    if (!cv || !m || !bereit) return;
+    const m = karte.current;
+    if (!m || !bereit) return;
     const ti = zeigeRegen && regenDaten && wind ? indexBei(regenDaten.zeiten, zeitBei(wind.zeiten, t)) : -1;
-    if (!regenDaten || ti < 0) return flaecheZeichnen(cv, m, null);
+    if (!regenDaten || ti < 0) { ebeneAus(m, "regen"); return; }
     const t0 = Math.floor(ti + 1e-6), at = ti - t0;
-    return flaecheZeichnen(cv, m, (lat, lng) => {
+    zeichneFlaeche(m, "regen", (regenCanvas.current ??= document.createElement("canvas")), regenDaten, (lat, lng) => {
       let mm = regenBei(regenDaten, t0, lat, lng);
       if (mm != null && at > 1e-6) mm += ((regenBei(regenDaten, t0 + 1, lat, lng) ?? mm) - mm) * at;
       return mm == null ? null : regenFarbe(mm);
@@ -976,8 +979,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     }
     const quelle = m.getSource("windflaeche") as CanvasSource | undefined;
     if (quelle && flaecheGebiet.current !== gebiet) { quelle.setCoordinates(windBildEcken(g)); flaecheGebiet.current = gebiet; }
-    quelle?.play(); // neues Bild hochladen
-    quelle?.pause();
+    bildHochladen(m, "windflaeche");
     m.setLayoutProperty("windflaeche", "visibility", zeigeWind && !zeigeRegen && !zeigeWolken && !(zeigeNordlicht && nacht.dunkel) ? "visible" : "none");
   }, [bereit, wind, druck, t, zeigeWind, zeigeRegen, zeigeNordlicht, nacht.dunkel, zeigeWolken]);
 
@@ -1086,6 +1088,9 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         if (!zeigeWindRef.current) ctx.clearRect(0, 0, w, h);
         return;
       }
+      // Gedrehte oder geneigte Karte (3D): Zugrichtung mitdrehen und in die Tiefe verkürzen.
+      // Die Lage kommt ohne Gelände aus der Kartenebene, das Auslesen des Geländes wäre für tausende Partikel zu langsam.
+      const dreh = (m.getBearing() * Math.PI) / 180, cos = Math.cos(dreh), sin = Math.sin(dreh), tiefe = Math.cos((m.getPitch() * Math.PI) / 180);
       ctx.clearRect(0, 0, w, h);
       ctx.lineCap = "round";
       ctx.lineWidth = 1.5;
@@ -1093,10 +1098,10 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
       const eimer: [number, number, number, number][][] = FARBEN.map(() => []);
       for (let i = 0; i < ps.length; i++) {
         const p = ps[i];
-        const ll = m.unproject([p.x, p.y]);
+        const ll = m.transform.screenPointToLocation(new Point(p.x, p.y));
         const wv = windUeberall(wr, druckRef.current, tRef.current, ll.lat, ll.lng);
         if (!wv || p.alter > p.leben) { ps[i] = neu(); continue; }
-        const dx = wv.u * K, dy = -wv.v * K;
+        const dx = (wv.u * cos - wv.v * sin) * K, dy = -(wv.u * sin + wv.v * cos) * K * tiefe;
         const sp = Math.hypot(wv.u, wv.v);
         eimer[klasse(sp)].push([p.x - dx * lang, p.y - dy * lang, p.x, p.y]);
         if (!reduziert) { p.x += dx; p.y += dy; p.alter++; } else p.alter += 4;
@@ -1211,7 +1216,6 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     <div ref={huelle} className={`ik-karte${vollbild ? " ik-randlos" : ""}${notVollbild ? " ik-seite" : ""}${versteckt ? " ik-versteckt" : ""}`} style={{ position: notVollbild ? "fixed" : "relative", ...(notVollbild ? { top: 0, left: 0, right: 0, zIndex: 5000 } : {}), background: vollbild ? MEER : "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: vollbild ? 0 : "1px solid rgba(255,255,255,0.15)", ...(vollbild ? {} : { height: "min(78vh, 720px)", minHeight: 460 }) }}>
       <style>{RAND_CSS}</style>
       <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
-      <canvas ref={regenCanvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
       <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
       {wetterkarten && <Wetterkarten {...wetterkarten} tx={tx} schliessen={() => setWetterkarten(null)} />}
       <div ref={druckBox} aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }} />
@@ -1288,6 +1292,9 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {einstellungen.kWolken && (
           <button type="button" style={knopf(zeigeWolken)} aria-pressed={zeigeWolken} onClick={() => setZeigeWolken((v) => !v)}>{tx("karte.wolken")}</button>
         )}
+        {einstellungen.k3d && (
+          <button type="button" style={knopf(zeige3d)} aria-pressed={zeige3d} onClick={() => { selbstBewegt.current = true; if (!zeige3d) setRegion(""); setZeige3d((v) => !v); }}>{tx("karte.ansicht3d")}</button>
+        )}
         {einstellungen.kMeteogramm && orteDaten && (
           <button type="button" style={knopf(zeigeMeteo)} aria-pressed={zeigeMeteo} onClick={() => { if (!zeigeMeteo) setZeigeZeit(true); setZeigeMeteo((v) => !v); }}>{tx("karte.meteogramm")}</button>
         )}
@@ -1318,12 +1325,14 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         </div>
       )}
       {zeigeWarnungen && <Warndreiecke warnungen={warnDaten?.warnungen ?? []} vedurFehlt={warnStatus === "fehler"} sprache={sprache} tx={tx} />}
+        {zeige3d && <div role="status" style={hinweisStil}>{tx("karte.hinweis3d", { faktor: hoehenFaktor.toLocaleString(FORMAT_LOCALE[sprache]) })}</div>}
         {wolkenAn && (
           <div role="status" style={hinweisStil}>{tx(wolkenStand.fehlt ? "wolken.fehlt" : wolkenStand.laedt ? "wolken.laedt" : wolkenStand.ohneZeit ? "wolken.ohneZeit" : "wolken.quelle")}
             {!wolkenStand.fehlt && !wolkenStand.laedt && !wolkenStand.ohneZeit && (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 3, marginLeft: 6 }}>
-                {WOLKEN_STUFEN.map(({ ab, farbe }) => <span key={ab} style={{ display: "inline-flex", alignItems: "center", gap: 2, fontWeight: 400 }}><span style={quadrat(farbe)} />{ab}</span>)}
-                <span style={{ fontWeight: 400 }}>%+</span>
+                <span style={{ fontWeight: 400 }}>0</span>
+                <span style={{ width: 70, height: 9, borderRadius: 4, border: "1px solid #c6d6e6", background: verlaufCss(WOLKEN_LEGENDE.map(wolkenFarbe)) }} />
+                <span style={{ fontWeight: 400 }}>100 %</span>
               </span>
             )}</div>
         )}
@@ -1387,15 +1396,9 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {zeigeLegende && zeigeRegen && regenDaten && (
           <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 9, color: "#33506f", flexWrap: "wrap", marginTop: 2 }}>
             <span>{tx("karte.regenLegende")}</span>
-            {REGEN_LEGENDE.map((mm, i) => {
-              const c = regenFarbe(mm) ?? [0, 0, 0, 0];
-              return (
-                <span key={mm} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <span style={{ width: 9, height: 6, borderRadius: 4, background: `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${Math.min(1, c[3] + 0.25)})`, display: "inline-block" }} />
-                  {i === REGEN_LEGENDE.length - 1 ? `>${mm}` : `${mm}–${REGEN_LEGENDE[i + 1]}`}
-                </span>
-              );
-            })}
+            <span>0</span>
+            <span style={{ width: 90, height: 8, borderRadius: 4, border: "1px solid #c6d6e6", background: verlaufCss(REGEN_LEGENDE.map(regenFarbe)) }} />
+            <span>{REGEN_LEGENDE[REGEN_LEGENDE.length - 1]}+</span>
           </div>
         )}
       </div>

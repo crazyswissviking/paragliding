@@ -22,6 +22,7 @@ export const KARTEN_STANDARD = {
   strassen: false,
   wolken: false,
   meteogramm: false,
+  ansicht3d: false,
   // Knöpfe anzeigen
   wetterkarten: false, // Knopf «Wetterkarten» (Name aus der ersten Fassung, so gespeichert)
   kAbspielen: true,
@@ -42,6 +43,7 @@ export const KARTEN_STANDARD = {
   kStrassen: true,
   kWolken: true,
   kMeteogramm: true,
+  k3d: true,
   kWebcams: true,
   kErdbeben: true,
   kIsobaren: true,

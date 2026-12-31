@@ -11,11 +11,13 @@ export function regenBei(w: RegenRaster, t: number, lat: number, lng: number): n
   return (a[i] * (1 - ax) + a[i + 1] * ax) * (1 - ay) + (a[i + w.nx] * (1 - ax) + a[i + w.nx + 1] * ax) * ay;
 }
 
-// Farbskala Niederschlag: [mm/h, r, g, b, Deckkraft]
+// Farbskala Niederschlag: [mm/h, r, g, b, Deckkraft]. Je stärker der Regen, desto weniger sieht man von der Karte.
 const REGEN_STUFEN: [number, number, number, number, number][] = [
-  [0.1, 140, 205, 255, 0.3],
-  [1, 50, 120, 240, 0.55],
-  [5, 140, 50, 200, 0.72],
+  [0.05, 150, 212, 255, 0],
+  [0.3, 110, 185, 255, 0.28],
+  [1, 45, 125, 240, 0.52],
+  [3, 30, 70, 205, 0.76],
+  [8, 95, 35, 170, 0.94],
 ];
 export function regenFarbe(mm: number): [number, number, number, number] | null {
   if (mm < REGEN_STUFEN[0][0]) return null;
@@ -27,4 +29,4 @@ export function regenFarbe(mm: number): [number, number, number, number] | null 
   const mix = (k: 1 | 2 | 3 | 4) => S[i][k] + (S[i + 1][k] - S[i][k]) * f;
   return [mix(1), mix(2), mix(3), mix(4)];
 }
-export const REGEN_LEGENDE = [0.1, 1, 5];
+export const REGEN_LEGENDE = [0.05, 0.3, 1, 3, 8];
