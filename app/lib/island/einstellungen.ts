@@ -7,10 +7,10 @@ export const KARTEN_STANDARD = {
   gpsFokus: false, // auf den eigenen Standort zoomen
   abspielen: false,
   standort: true,
-  wind: true,
+  wind: false,
   regen: false,
   stationen: true,
-  startplaetze: false,
+  startplaetze: true,
   wetter: true, // Wettersymbole
   zeitleiste: true, // Computer
   zeitleisteHandy: false,
@@ -19,7 +19,8 @@ export const KARTEN_STANDARD = {
   meterProSekunde: false,
   schatten: true, // Tag-Nacht-Schatten
   nordlicht: false,
-  strassen: false,
+  strassen: true,
+  satellit: false,
   wolken: false,
   meteogramm: false,
   ansicht3d: false,
@@ -41,6 +42,7 @@ export const KARTEN_STANDARD = {
   kSchatten: true,
   kNordlicht: true,
   kStrassen: true,
+  kSatellit: true,
   kWolken: true,
   kMeteogramm: true,
   k3d: true,
@@ -57,11 +59,17 @@ export const KARTEN_STANDARD = {
 
 export type KartenEinstellungen = { [K in keyof typeof KARTEN_STANDARD]: boolean };
 
+// Stand der Vorgaben: Wurde vor dem letzten Wechsel gespeichert, gelten für die geänderten Schalter die neuen Vorgaben.
+// Sobald im Admin wieder gespeichert wird, gilt die eigene Wahl.
+export const VORGABEN_STAND = 2;
+const NEU_VORGEGEBEN: string[] = ["wind", "startplaetze", "strassen"];
+
 export function kartenEinstellungen(wert: string | null | undefined): KartenEinstellungen {
   const e: KartenEinstellungen = { ...KARTEN_STANDARD };
   try {
     const roh = JSON.parse(wert ?? "") as Record<string, unknown>;
-    for (const k of Object.keys(e) as (keyof KartenEinstellungen)[]) if (typeof roh?.[k] === "boolean") e[k] = roh[k] as boolean;
+    const alt = roh?.stand !== VORGABEN_STAND;
+    for (const k of Object.keys(e) as (keyof KartenEinstellungen)[]) if (typeof roh?.[k] === "boolean" && !(alt && NEU_VORGEGEBEN.includes(k))) e[k] = roh[k] as boolean;
   } catch { /* noch nichts gespeichert */ }
   return e;
 }

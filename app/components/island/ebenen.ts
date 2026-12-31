@@ -199,3 +199,22 @@ export function useWolkenEbene(karte: { current: MapLibreMap | null }, bereit: b
 
   return { fehlt, laedt: !daten && !fehlt, ohneZeit };
 }
+
+// --- Satellitenbild: wolkenfreies Mosaik aus Sentinel-2-Aufnahmen (EOX, Stand 2016, CC BY 4.0), kein Live-Bild ---
+const SATELLIT_QUELLE = 'Satellit: <a href="https://s2maps.eu" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener noreferrer">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 &amp; 2017)';
+
+export function useSatellitEbene(karte: { current: MapLibreMap | null }, bereit: boolean, an: boolean) {
+  useEffect(() => {
+    const m = karte.current;
+    if (!m || !bereit) return;
+    if (!m.getLayer("satellit")) {
+      if (!an) return;
+      m.addSource("satellit", { type: "raster", tiles: ["https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"], tileSize: 256, maxzoom: 14, attribution: SATELLIT_QUELLE });
+      // Über Land und Strassen der Grundkarte, aber unter deren Ortsnamen, der 3D-Schattierung und allen Wetterebenen
+      const stil = m.getStyle();
+      const schrift = stil.layers.find((l) => l.type === "symbol" && stil.sources[l.source]?.type === "vector" && l.layout?.["text-field"])?.id;
+      m.addLayer({ id: "satellit", type: "raster", source: "satellit" }, m.getLayer("gelaende-schatten") ? "gelaende-schatten" : (schrift ?? "warnungen-flaeche"));
+    }
+    m.setLayoutProperty("satellit", "visibility", an ? "visible" : "none");
+  }, [karte, bereit, an]);
+}

@@ -12,9 +12,10 @@ import { druckElement, ortElement, startplatzBild, symbolElement, vulkanBild } f
 import { distanzKm, grenzen, STARTPLAETZE, startStatus, type Startplatz, type WindWert } from "../../lib/island/startplaetze";
 import Warndreiecke from "./Warndreiecke";
 import Meteogramm from "./Meteogramm";
-import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useStrassenEbene, useWolkenEbene, WOLKEN_LEGENDE, wolkenFarbe } from "./ebenen";
+import { STRASSEN_FARBEN, STRASSEN_RAENDER, useNachtEbene, useSatellitEbene, useStrassenEbene, useWolkenEbene, WOLKEN_LEGENDE, wolkenFarbe } from "./ebenen";
 import type { KartenEinstellungen } from "../../lib/island/einstellungen";
 import Wetterkarten from "./Wetterkarten";
+import { anordnungZuruecksetzen, Griff, verschiebbar } from "./verschieben";
 import { iconZeile } from "./iconZeile";
 import { GANZ_ISLAND, REGIONEN, regionBei, regionZoom, regionenFlaechen, regionenNamen } from "../../lib/island/regionen";
 import { aufSchritt, indexBei, istNacht, mondPhase, SCHRITTE_PRO_STUNDE, wertBei, zeitBei } from "../../lib/island/zeit";
@@ -205,12 +206,17 @@ const RAND_CSS = `
 .ik-karte .maplibregl-ctrl-top-left,.ik-karte .maplibregl-ctrl-bottom-left{left:var(--s-l)}
 .ik-karte .maplibregl-ctrl-top-right,.ik-karte .maplibregl-ctrl-bottom-right{right:var(--s-r)}
 .ik-karte .maplibregl-popup{z-index:1} /* über den Windpartikeln */
-.ik-versteckt .maplibregl-ctrl-top-right>:not(:has(.maplibregl-ctrl-compass)){display:none} /* der Kompass der 3D-Ansicht bleibt */`;
+.ik-versteckt .maplibregl-ctrl-top-right>:not(:has(.maplibregl-ctrl-compass)){display:none} /* der Kompass der 3D-Ansicht bleibt */
+.ik-griff{flex:none;width:30px;height:30px;padding:0;border:1px solid #c6d6e6;border-radius:999px;background:rgba(255,255,255,0.96);color:#33506f;font-size:16px;line-height:1;cursor:move;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:auto}
+.ik-karte .maplibregl-ctrl-top-right>.ik-griff{margin:10px 10px 0 0;float:right;clear:both}
+.ik-versteckt .maplibregl-ctrl-top-right>.ik-griff{display:none}
+.ik-felder:not(:has(>.ik-inhalt>*))>.ik-griff{display:none}
+.ik-unten>*{pointer-events:auto}`;
 const STUNDEN_VORAUS = 7 * 24; // Länge der Zeitleiste ab jetzt
 const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo bei 1×
 const TEMPI = [0.5, 1, 2, 4];
-const MENUE_STIL: React.CSSProperties = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, width: "min(340px, 100%)", flexBasis: "100%", maxHeight: "60dvh", overflowY: "auto", padding: 8, background: "rgba(255,255,255,0.96)", borderRadius: 16, boxShadow: "0 6px 24px rgba(0,0,0,0.3)" };
-const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1200px)";
+const MENUE_STIL: React.CSSProperties = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, width: "min(340px, 100%)", flexBasis: "100%", maxHeight: "65dvh", overflowY: "auto", padding: 8, background: "rgba(255,255,255,0.96)", borderRadius: 16, boxShadow: "0 6px 24px rgba(0,0,0,0.3)" };
+const HANDY = "(max-width: 760px), (pointer: coarse) and (hover: none) and (max-width: 1400px)"; // bis iPad Pro quer
 
 const quadrat = (f: number[]) => ({ display: "inline-block", width: 10, height: 10, background: `rgba(${f.join(",")})` });
 
@@ -383,6 +389,22 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const [zeige3d, setZeige3d] = useState(einstellungen.ansicht3d);
   const hoehenFaktor = useAnsicht3d(karte, bereit, zeige3d, () => standortMarker.current?.getLngLat().toArray() ?? null);
   const strassen = useStrassenEbene(karte, bereit, zeigeStrassen, tx);
+  const [zeigeSatellit, setZeigeSatellit] = useState(einstellungen.satellit);
+  useSatellitEbene(karte, bereit, zeigeSatellit);
+  // Auch die Zoom-Knöpfe lassen sich verschieben
+  useEffect(() => {
+    const rahmen = huelle.current, ecke = rahmen?.querySelector<HTMLElement>(".maplibregl-ctrl-top-right");
+    if (!bereit || !rahmen || !ecke) return;
+    const griff = document.createElement("button");
+    griff.type = "button";
+    griff.className = "ik-griff";
+    griff.textContent = "✥";
+    griff.title = uebersetze(spracheRef.current, "karte.verschieben");
+    griff.setAttribute("aria-label", griff.title);
+    ecke.prepend(griff);
+    const ende = verschiebbar(griff, ecke, rahmen, "zoom");
+    return () => { ende(); griff.remove(); };
+  }, [bereit]);
 
   // Daten laden
   useEffect(() => {
@@ -1212,16 +1234,9 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
 
   const hinweisStil: React.CSSProperties = { alignSelf: "flex-start", maxWidth: "100%", background: "rgba(255,255,255,0.96)", color: "#0b1b2e", borderRadius: 12, padding: "4px 10px", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 4px rgba(0,0,0,.3)" };
 
-  return (
-    <div ref={huelle} className={`ik-karte${vollbild ? " ik-randlos" : ""}${notVollbild ? " ik-seite" : ""}${versteckt ? " ik-versteckt" : ""}`} style={{ position: notVollbild ? "fixed" : "relative", ...(notVollbild ? { top: 0, left: 0, right: 0, zIndex: 5000 } : {}), background: vollbild ? MEER : "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: vollbild ? 0 : "1px solid rgba(255,255,255,0.15)", ...(vollbild ? {} : { height: "min(78vh, 720px)", minHeight: 460 }) }}>
-      <style>{RAND_CSS}</style>
-      <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
-      <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
-      {wetterkarten && <Wetterkarten {...wetterkarten} tx={tx} schliessen={() => setWetterkarten(null)} />}
-      <div ref={druckBox} aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }} />
-
-      <div style={{ position: "absolute", zIndex: schmal && menueOffen ? 3 : undefined, top: "calc(10px + var(--s-t))", left: "calc(10px + var(--s-l))", display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px - var(--s-l) - var(--s-r))" }}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+  const leiste = (
+      <div style={{ display: "flex", flexWrap: schmal ? "wrap-reverse" : "wrap", alignItems: "center", gap: 6 }}>
+        <Griff name={schmal ? "leiste" : "knoepfe"} text={tx("karte.verschieben")} />
         {schmal && (
           <button type="button" style={knopf(false)} aria-expanded={menueOffen} aria-controls="ik-menue" onClick={() => setMenueOffen((v) => !v)}>{menueOffen ? tx("karte.menueAus") : tx("karte.menueAn")}</button>
         )}
@@ -1292,6 +1307,9 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {einstellungen.kWolken && (
           <button type="button" style={knopf(zeigeWolken)} aria-pressed={zeigeWolken} onClick={() => setZeigeWolken((v) => !v)}>{tx("karte.wolken")}</button>
         )}
+        {einstellungen.kSatellit && (
+          <button type="button" style={knopf(zeigeSatellit)} aria-pressed={zeigeSatellit} onClick={() => setZeigeSatellit((v) => !v)}>{tx("karte.satellit")}</button>
+        )}
         {einstellungen.k3d && (
           <button type="button" style={knopf(zeige3d)} aria-pressed={zeige3d} onClick={() => { selbstBewegt.current = true; if (!zeige3d) setRegion(""); setZeige3d((v) => !v); }}>{tx("karte.ansicht3d")}</button>
         )}
@@ -1313,12 +1331,29 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {einstellungen.kEinheit && (
           <button type="button" style={knopf(false)} onClick={() => setEinheit((e) => (e === "kmh" ? "ms" : "kmh"))} aria-label={tx("karte.einheit")}>{einheit === "kmh" ? "km/h" : "m/s"}</button>
         )}
+        <button type="button" style={knopf(false)} onClick={anordnungZuruecksetzen}>{tx("karte.anordnung")}</button>
         {einstellungen.kVollbild && (
           <button type="button" style={knopf(false)} onClick={vollbildUmschalten}>{vollbild ? tx("karte.vollbildEnde") : tx("karte.vollbild")}</button>
         )}
         </div>
         )}
       </div>
+  );
+
+  return (
+    <div ref={huelle} className={`ik-karte${vollbild ? " ik-randlos" : ""}${notVollbild ? " ik-seite" : ""}${versteckt ? " ik-versteckt" : ""}`} style={{ position: notVollbild ? "fixed" : "relative", ...(notVollbild ? { top: 0, left: 0, right: 0, zIndex: 5000 } : {}), background: vollbild ? MEER : "#dbe8ee", borderRadius: vollbild ? 0 : 18, overflow: "hidden", border: vollbild ? 0 : "1px solid rgba(255,255,255,0.15)", ...(vollbild ? {} : { height: "min(78vh, 720px)", minHeight: 460 }) }}>
+      <style>{RAND_CSS}</style>
+      <div ref={box} style={{ position: "absolute", inset: 0 }} aria-label={tx("karte.aria")} />
+      <canvas ref={canvas} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
+      {wetterkarten && <Wetterkarten {...wetterkarten} tx={tx} schliessen={() => setWetterkarten(null)} />}
+      <div ref={druckBox} aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }} />
+
+      {/* oben: am Computer die Knöpfe, überall die Meldungen */}
+      <div data-block="oben" style={{ position: "absolute", top: `calc(${echtVollbild && schmal ? 56 : 10}px + var(--s-t))`, left: "calc(10px + var(--s-l))", display: "flex", flexDirection: "column", gap: 6, maxWidth: "calc(100% - 70px - var(--s-l) - var(--s-r))" }}>
+      {!schmal && leiste}
+      <div className="ik-felder" style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+        {schmal && <Griff name="oben" text={tx("karte.verschieben")} />}
+        <div className="ik-inhalt" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
       {(standortStatus === "verweigert" || standortStatus === "ausserhalb" || standortStatus === "fehler") && (
         <div role="status" style={{ alignSelf: "flex-start", maxWidth: "100%", background: "#fff3e0", color: "#7a4300", border: "1px solid #f0c27a", borderRadius: 12, padding: "5px 10px", fontSize: 12, fontWeight: 600, boxShadow: "0 1px 4px rgba(0,0,0,.2)" }}>
           📍 {tx(standortStatus === "verweigert" ? "karte.standortVerweigert" : standortStatus === "ausserhalb" ? "karte.standortAusserhalb" : "karte.standortFehler")}
@@ -1349,11 +1384,18 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
           ))}
         </div>
       )}
+        </div>
+      </div>
       </div>
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
-      {(!wind || zeigeZeit || zeigeLegende || zeigeMeteo) && (
-      <div style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", bottom: "calc(26px + var(--s-b))", marginInline: "auto", maxHeight: "calc(100% - 90px - var(--s-t) - var(--s-b))", overflowY: "auto", zIndex: zeigeMeteo && meteoGross ? 4 : undefined, width: zeigeMeteo && meteoGross ? "calc(100% - 20px - var(--s-l) - var(--s-r))" : zeigeVorschau || zeigeMeteo ? "max(50%, min(540px, 100% - 20px - var(--s-l) - var(--s-r)))" : "max(50%, min(300px, 100% - 20px - var(--s-l) - var(--s-r)))", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
+      {/* unten: am Handy und Tablet die Knopfleiste, darunter Zeitleiste, Prognose, Meteogramm und Legende */}
+      <div className="ik-unten" style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", top: "calc(60px + var(--s-t))", bottom: `calc(${zeigeSatellit ? 58 : 26}px + var(--s-b))`, display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", gap: 6, pointerEvents: "none", zIndex: (schmal && menueOffen) || (zeigeMeteo && meteoGross) ? 4 : undefined }}>
+      {schmal && <div data-block="leiste" style={{ alignSelf: "flex-start", maxWidth: "100%" }}>{leiste}</div>}
+      {(!wind || zeigeZeit || zeigeLegende || zeigeMeteo) && !(schmal && menueOffen) && (
+      <div data-block="zeit" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, minHeight: 0, width: zeigeMeteo && meteoGross ? "100%" : zeigeVorschau || zeigeMeteo ? "max(50%, min(540px, 100%))" : "max(50%, min(300px, 100%))" }}>
+      <Griff name="zeit" text={tx("karte.verschieben")} />
+      <div style={{ alignSelf: "stretch", minHeight: 0, overflowY: "auto", background: "rgba(255,255,255,0.93)", borderRadius: 10, padding: "4px 8px", lineHeight: 1.3, boxShadow: "0 4px 18px rgba(0,0,0,0.25)", color: "#0b1b2e" }}>
         {wind && zeigeZeit ? (
           <>
             {zeigeMeteo && orteDaten && (() => {
@@ -1402,7 +1444,9 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
           </div>
         )}
       </div>
+      </div>
       )}
+      </div>
 
       {!versteckt && (fehler.length > 0 || karteFehler) && (
         <div role="status" style={{ position: "absolute", top: "42%", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", background: "rgba(255,244,230,0.97)", color: "#8a4b00", border: "1px solid #f1d0a0", borderRadius: 10, padding: "8px 12px", fontSize: 12 }}>

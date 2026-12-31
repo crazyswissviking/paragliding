@@ -2,7 +2,7 @@
 // Admin → Einstellungen: Schalter der Island-Wetterkarte.
 import { useEffect, useState } from "react";
 import { supabase } from "../../supabase";
-import { ISLAND_KARTE_SCHLUESSEL, KARTEN_STANDARD, kartenEinstellungen, type KartenEinstellungen } from "../../lib/island/einstellungen";
+import { ISLAND_KARTE_SCHLUESSEL, KARTEN_STANDARD, VORGABEN_STAND, kartenEinstellungen, type KartenEinstellungen } from "../../lib/island/einstellungen";
 
 type Schluessel = keyof KartenEinstellungen;
 
@@ -33,6 +33,7 @@ const KNOEPFE: [string, Schluessel | null, Schluessel | null][] = [
   ["🌓 Tag-Nacht-Schatten", "kSchatten", "schatten"],
   ["🌌 Nordlicht", "kNordlicht", "nordlicht"],
   ["🛣 Strassenzustand", "kStrassen", "strassen"],
+  ["🛰 Satellitenbild", "kSatellit", "satellit"],
 ];
 
 const WEITERE: [Schluessel, string, string][] = [
@@ -57,7 +58,7 @@ export default function IslandKarteSchalter() {
     const neu = { ...e, [k]: !e[k] };
     setSpeichert(true);
     setMeldung(null);
-    const wert = JSON.stringify(neu);
+    const wert = JSON.stringify({ ...neu, stand: VORGABEN_STAND });
     let { data, error } = await supabase.from("einstellungen").update({ wert }).eq("schluessel", ISLAND_KARTE_SCHLUESSEL).select();
     // Beim ersten Mal gibt es die Zeile noch nicht
     if (!error && !data?.length) ({ data, error } = await supabase.from("einstellungen").insert({ schluessel: ISLAND_KARTE_SCHLUESSEL, wert }).select());
