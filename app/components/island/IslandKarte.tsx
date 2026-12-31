@@ -1245,7 +1245,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         {schmal && (
           <button type="button" style={knopf(false)} aria-expanded={menueOffen} aria-controls="ik-menue" onClick={() => setMenueOffen((v) => !v)}>{menueOffen ? tx("karte.menueAus") : tx("karte.menueAn")}</button>
         )}
-        {einstellungen.kAbspielen && wind && letzteStunde > start && (
+        {/* Play/Pause sitzt auf der Zeitleiste; hier nur, damit eine laufende Animation ohne Zeitleiste anhaltbar bleibt */}
+        {einstellungen.kAbspielen && wind && letzteStunde > start && spielt && !zeigeZeit && (
           <button type="button" style={knopf(spielt)} onClick={() => setSpielt((v) => !v)}>{spielt ? tx("karte.pause") : tx("karte.abspielen")}</button>
         )}
         {einstellungen.kGanzIsland && (
@@ -1420,6 +1421,9 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
               </span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 4, margin: "3px 0" }}>
+              {einstellungen.kAbspielen && letzteStunde > start && (
+                <button type="button" onClick={() => setSpielt((v) => !v)} aria-label={tx(spielt ? "karte.pause" : "karte.abspielen")} title={tx(spielt ? "karte.pause" : "karte.abspielen")} style={{ ...schrittKnopf, ...knopf(true), width: 38, height: 32, padding: 0, marginRight: 2 }}>{spielt ? "❚❚" : "▶\uFE0E"}</button>
+              )}
               <button type="button" disabled={t <= start} onClick={() => stundenSchritt(-1)} aria-label={tx("karte.stundeZurueck")} title={tx("karte.stundeZurueck")} style={{ ...schrittKnopf, opacity: t <= start ? 0.4 : 1 }}>{"◀\uFE0E◀\uFE0E"}</button>
               <button type="button" disabled={t <= start} onClick={() => einSchritt(-1)} aria-label={tx("karte.schrittZurueck")} title={tx("karte.schrittZurueck")} style={{ ...schrittKnopf, opacity: t <= start ? 0.4 : 1 }}>{"◀\uFE0E"}</button>
               <input type="range" min={0} max={Math.round((max - start) * SCHRITTE_PRO_STUNDE)} step={1} value={Math.round((t - start) * SCHRITTE_PRO_STUNDE)} onChange={(e) => { setSpielt(false); setT(aufSchritt(start + Number(e.target.value) / SCHRITTE_PRO_STUNDE)); }} aria-label={tx("karte.stunde")} style={{ flex: 1, minWidth: 0, height: 30, margin: 0 }} />
