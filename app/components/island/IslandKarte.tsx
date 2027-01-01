@@ -477,6 +477,16 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     karte.current = map;
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new AttributionControl({ compact: true, customAttribution: `${uebersetze(spracheRef.current, "karte.attrWind")}: <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · ${uebersetze(spracheRef.current, "karte.attrStationen").replace("&", "&amp;")}: <a href="https://www.vegagerdin.is" target="_blank" rel="noopener noreferrer">Vegagerðin</a>, <a href="https://en.vedur.is" target="_blank" rel="noopener noreferrer">Veðurstofa Íslands</a>` }));
+    // Quellenangabe von Anfang an zum «i» eingeklappt. MapLibre klappt sie einmal selbst auf, sobald die erste Quelle
+    // geladen ist; genau das nehmen wir zurück. Antippen öffnet sie danach wie gewohnt.
+    const quellen = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
+    const einklappen = new MutationObserver(() => {
+      if (!quellen?.classList.contains("maplibregl-compact")) return;
+      einklappen.disconnect();
+      quellen.classList.remove("maplibregl-compact-show");
+      quellen.removeAttribute("open");
+    });
+    if (quellen) einklappen.observe(quellen, { attributes: true, attributeFilter: ["class"] });
     map.on("error", (e) => {
       const m = e.error?.message ?? "";
       if (/style|Failed to fetch|NetworkError/i.test(m)) setKarteFehler("karte.basiskarte");
@@ -1204,16 +1214,6 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     m.on("resize", f);
     return () => { m.off("resize", f); };
   }, [bereit, vollbild]);
-  // Quellenangabe auf dem Handy nach 6 s zum «i» einklappen (Antippen öffnet sie wieder)
-  useEffect(() => {
-    if (!bereit || !schmal) return;
-    const id = setTimeout(() => {
-      const el = karte.current?.getContainer().querySelector(".maplibregl-ctrl-attrib");
-      el?.classList.remove("maplibregl-compact-show");
-      el?.removeAttribute("open");
-    }, 6000);
-    return () => clearTimeout(id);
-  }, [bereit, schmal]);
   const vollbildUmschalten = () => {
     const d = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
     const h = huelle.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
@@ -1409,7 +1409,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
 
       {/* Zeitleiste und Legende (beides ausblendbar, damit mehr Karte zu sehen ist) */}
       {/* unten: am Handy und Tablet die Knopfleiste, darunter Zeitleiste, Prognose, Meteogramm und Legende */}
-      <div className="ik-unten" style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", top: "calc(60px + var(--s-t))", bottom: `calc(${zeigeSatellit ? 58 : 26}px + var(--s-b))`, display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", gap: 6, pointerEvents: "none", zIndex: (schmal && menueOffen) || (zeigeMeteo && meteoGross) ? 4 : undefined }}>
+      <div className="ik-unten" style={{ position: "absolute", left: "calc(10px + var(--s-l))", right: "calc(10px + var(--s-r))", top: "calc(60px + var(--s-t))", bottom: "calc(26px + var(--s-b))", display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", gap: 6, pointerEvents: "none", zIndex: (schmal && menueOffen) || (zeigeMeteo && meteoGross) ? 4 : undefined }}>
       {schmal && <div data-block="leiste" style={{ alignSelf: "flex-start", maxWidth: "100%" }}>{leiste}</div>}
       {(!wind || zeigeZeit || zeigeLegende || zeigeMeteo) && !(schmal && menueOffen) && (
       <div data-block="zeit" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, minHeight: 0, width: zeigeMeteo && meteoGross ? "100%" : zeigeVorschau || zeigeMeteo ? "max(50%, min(540px, 100%))" : "max(50%, min(360px, 100%))" }}>
