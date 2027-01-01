@@ -255,7 +255,7 @@ export const TEXTE = {
   "karte.jetzt": s("Jetzt", "Now", "Núna"),
   "karte.zeitleiste": s("🕒 Zeitleiste", "🕒 Timeline", "🕒 Tímalína"),
   "karte.skala": s("Bereich der Zeitleiste", "Timeline range", "Svið tímalínu"),
-  "karte.skalaTag": s("1 Tag", "1 day", "1 dagur"),
+  "karte.skalaTag": s("24 Std", "24 h", "24 klst"),
   "karte.skalaWoche": s("7 Tage", "7 days", "7 dagar"),
   "karte.stunde": s("Prognosestunde", "Forecast hour", "Spáklukkustund"),
   "karte.keinWind": s("Windprognose nicht verfügbar.", "Wind forecast not available.", "Vindaspá ekki tiltæk."),

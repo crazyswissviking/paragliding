@@ -214,11 +214,12 @@ const RAND_CSS = `
 .ik-unten>*{pointer-events:auto}`;
 const STUNDEN_VORAUS = 7 * 24; // Länge der Zeitleiste ab jetzt
 
-/** Anfang und Ende (Stundenindex) des Kalendertags, in dem t liegt, begrenzt auf die Zeitleiste. Islandzeit = UTC. */
-function tagesFenster(zeiten: string[], t: number, start: number, ende: number): [number, number] {
-  const i = Math.floor(t + 1e-6);
-  const beginn = i - Number(zeiten[i]?.slice(11, 13) ?? 0);
-  return [Math.max(start, beginn), Math.min(ende, beginn + 24 - 1 / SCHRITTE_PRO_STUNDE)];
+/** Anfang und Ende (Stundenindex) des 24-Stunden-Fensters, in dem t liegt: zuerst die nächsten 24 Stunden ab jetzt,
+ *  danach die folgenden 24-Stunden-Blöcke bis zum Ende der Zeitleiste. */
+function tagesFenster(t: number, start: number, ende: number): [number, number] {
+  const n = Math.max(0, Math.ceil((t - start) / 24 - 1e-6) - 1);
+  const von = start + 24 * n + (n > 0 ? 1 / SCHRITTE_PRO_STUNDE : 0);
+  return [von, Math.min(ende, start + 24 * (n + 1))];
 }
 const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo bei 1×
 const TEMPI = [0.5, 1, 2, 4];
@@ -362,13 +363,13 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   const [skala, setSkala] = useState<"tag" | "woche">("woche"); // Bereich des Zeitreglers
   useEffect(() => {
     if (!spielt || letzteStunde <= start) return;
-    // Im Tagesmodus läuft die Animation innerhalb des gewählten Tages im Kreis
-    const grenzen = (x: number): [number, number] => (skala === "tag" && wind ? tagesFenster(wind.zeiten, x, start, letzteStunde) : [start, letzteStunde]);
+    // Im Tagesmodus läuft die Animation innerhalb des 24-Stunden-Fensters im Kreis
+    const grenzen = (x: number): [number, number] => (skala === "tag" ? tagesFenster(x, start, letzteStunde) : [start, letzteStunde]);
     // Schneller = grössere Schritte (nicht häufiger zeichnen), langsamer = längere Pausen
     const schritt = Math.max(1, tempo) / SCHRITTE_PRO_STUNDE;
     const id = setInterval(() => { if (!document.hidden) setT((x) => { const [von, bis] = grenzen(x); return x >= bis - 1e-6 ? von : Math.min(bis, aufSchritt(x + schritt)); }); }, MS_PRO_STUNDE / SCHRITTE_PRO_STUNDE / Math.min(1, tempo));
     return () => clearInterval(id);
-  }, [spielt, start, letzteStunde, tempo, skala, wind]);
+  }, [spielt, start, letzteStunde, tempo, skala]);
   const [zeigeLegende, setZeigeLegende] = useState(einstellungen.legende);
   const [echtVollbild, setVollbild] = useState(false); // Browser-Vollbild (Fullscreen API)
   const [notVollbild, setNotVollbild] = useState(einstellungen.vollbild); // Ersatz, wenn der Browser (z. B. iPhone) kein Element-Vollbild kann
@@ -1231,7 +1232,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   };
 
   const max = letzteStunde;
-  const [reglerVon, reglerBis] = skala === "tag" && wind ? tagesFenster(wind.zeiten, t, start, max) : [start, max];
+  const [reglerVon, reglerBis] = skala === "tag" ? tagesFenster(t, start, max) : [start, max];
   const datum = (i: number) => (wind ? new Date(`${zeitBei(wind.zeiten, i)}Z`).toLocaleDateString(FORMAT_LOCALE[sprache], { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }) : "");
   const jetztLabel = wind ? stundeLabel(zeitBei(wind.zeiten, t), sprache) : "";
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
@@ -1448,7 +1449,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
                   <button key={k} type="button" aria-pressed={skala === k} onClick={() => setSkala(k)} style={{ ...knopf(skala === k), padding: "2px 10px", fontSize: 11 }}>{tx(k === "tag" ? "karte.skalaTag" : "karte.skalaWoche")}</button>
                 ))}
               </span>
-              <span style={{ color: "#5b7491", textAlign: "right", minWidth: 0 }}>{skala === "tag" ? `${datum(t)} · ${zeitBei(wind.zeiten, reglerVon).slice(11)}–${zeitBei(wind.zeiten, reglerBis).slice(11)}` : `${datum(reglerVon)} – ${datum(reglerBis)}`}</span>
+              <span style={{ color: "#5b7491", textAlign: "right", minWidth: 0 }}>{skala === "tag" ? `${datum(reglerVon)} ${zeitBei(wind.zeiten, reglerVon).slice(11)} – ${datum(reglerBis)} ${zeitBei(wind.zeiten, reglerBis).slice(11)}` : `${datum(reglerVon)} – ${datum(reglerBis)}`}</span>
             </div>
           </>
         ) : !wind ? (
