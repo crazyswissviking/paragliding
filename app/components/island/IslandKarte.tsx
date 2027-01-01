@@ -213,6 +213,13 @@ const RAND_CSS = `
 .ik-felder:not(:has(>.ik-inhalt>*))>.ik-griff{display:none}
 .ik-unten>*{pointer-events:auto}`;
 const STUNDEN_VORAUS = 7 * 24; // Länge der Zeitleiste ab jetzt
+
+/** Anfang und Ende (Stundenindex) des Kalendertags, in dem t liegt, begrenzt auf die Zeitleiste. Islandzeit = UTC. */
+function tagesFenster(zeiten: string[], t: number, start: number, ende: number): [number, number] {
+  const i = Math.floor(t + 1e-6);
+  const beginn = i - Number(zeiten[i]?.slice(11, 13) ?? 0);
+  return [Math.max(start, beginn), Math.min(ende, beginn + 24 - 1 / SCHRITTE_PRO_STUNDE)];
+}
 const MS_PRO_STUNDE = 800 / 0.6; // Abspieltempo bei 1×
 const TEMPI = [0.5, 1, 2, 4];
 const MENUE_STIL: React.CSSProperties = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, width: "min(340px, 100%)", flexBasis: "100%", maxHeight: "65dvh", overflowY: "auto", padding: 8, background: "rgba(255,255,255,0.96)", borderRadius: 16, boxShadow: "0 6px 24px rgba(0,0,0,0.3)" };
@@ -352,13 +359,16 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     return () => { m.off("moveend", f); };
   }, [bereit, zeigeVorschau, zeigeMeteo]);
   const letzteStunde = wind ? Math.min(wind.zeiten.length - 1, Math.floor(start) + STUNDEN_VORAUS) : 0;
+  const [skala, setSkala] = useState<"tag" | "woche">("woche"); // Bereich des Zeitreglers
   useEffect(() => {
     if (!spielt || letzteStunde <= start) return;
+    // Im Tagesmodus läuft die Animation innerhalb des gewählten Tages im Kreis
+    const grenzen = (x: number): [number, number] => (skala === "tag" && wind ? tagesFenster(wind.zeiten, x, start, letzteStunde) : [start, letzteStunde]);
     // Schneller = grössere Schritte (nicht häufiger zeichnen), langsamer = längere Pausen
     const schritt = Math.max(1, tempo) / SCHRITTE_PRO_STUNDE;
-    const id = setInterval(() => { if (!document.hidden) setT((x) => (x >= letzteStunde - 1e-6 ? start : Math.min(letzteStunde, aufSchritt(x + schritt)))); }, MS_PRO_STUNDE / SCHRITTE_PRO_STUNDE / Math.min(1, tempo));
+    const id = setInterval(() => { if (!document.hidden) setT((x) => { const [von, bis] = grenzen(x); return x >= bis - 1e-6 ? von : Math.min(bis, aufSchritt(x + schritt)); }); }, MS_PRO_STUNDE / SCHRITTE_PRO_STUNDE / Math.min(1, tempo));
     return () => clearInterval(id);
-  }, [spielt, start, letzteStunde, tempo]);
+  }, [spielt, start, letzteStunde, tempo, skala, wind]);
   const [zeigeLegende, setZeigeLegende] = useState(einstellungen.legende);
   const [echtVollbild, setVollbild] = useState(false); // Browser-Vollbild (Fullscreen API)
   const [notVollbild, setNotVollbild] = useState(einstellungen.vollbild); // Ersatz, wenn der Browser (z. B. iPhone) kein Element-Vollbild kann
@@ -1221,6 +1231,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
   };
 
   const max = letzteStunde;
+  const [reglerVon, reglerBis] = skala === "tag" && wind ? tagesFenster(wind.zeiten, t, start, max) : [start, max];
+  const datum = (i: number) => (wind ? new Date(`${zeitBei(wind.zeiten, i)}Z`).toLocaleDateString(FORMAT_LOCALE[sprache], { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }) : "");
   const jetztLabel = wind ? stundeLabel(zeitBei(wind.zeiten, t), sprache) : "";
   const knopf = (aktiv: boolean): React.CSSProperties => ({ border: `1px solid ${aktiv ? "#2f78c6" : "#c6d6e6"}`, background: aktiv ? "#2f78c6" : "#fff", color: aktiv ? "#fff" : "#0b1b2e", borderRadius: 999, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
 
@@ -1366,8 +1378,8 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
         </div>
       )}
       {zeigeWarnungen && <Warndreiecke warnungen={warnDaten?.warnungen ?? []} vedurFehlt={warnStatus === "fehler"} sprache={sprache} tx={tx} />}
-        {zeige3d && <div role="status" style={hinweisStil}>{tx("karte.hinweis3d", { faktor: hoehenFaktor.toLocaleString(FORMAT_LOCALE[sprache]) })}</div>}
-        {wolkenAn && (
+        {zeige3d && zeigeLegende && <div role="status" style={hinweisStil}>{tx("karte.hinweis3d", { faktor: hoehenFaktor.toLocaleString(FORMAT_LOCALE[sprache]) })}</div>}
+        {wolkenAn && (zeigeLegende || wolkenStand.fehlt || wolkenStand.laedt || wolkenStand.ohneZeit) && (
           <div role="status" style={hinweisStil}>{tx(wolkenStand.fehlt ? "wolken.fehlt" : wolkenStand.laedt ? "wolken.laedt" : wolkenStand.ohneZeit ? "wolken.ohneZeit" : "wolken.quelle")}
             {!wolkenStand.fehlt && !wolkenStand.laedt && !wolkenStand.ohneZeit && (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 3, marginLeft: 6 }}>
@@ -1377,11 +1389,11 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
               </span>
             )}</div>
         )}
-      {zeigeNordlicht && (
+      {zeigeNordlicht && (zeigeLegende || nacht.fehlt || !nacht.dunkel || nacht.kp == null) && (
         <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : nacht.kp == null ? tx("nordlicht.ohneKp") : tx(istStark(nacht.kp) ? "nordlicht.kpStark" : "nordlicht.kp", { kp: Math.round(nacht.kp) })}
           {!nacht.fehlt && nacht.dunkel && <span style={{ display: "inline-flex", gap: 2, marginLeft: 6, verticalAlign: "middle" }}>{nordlichtStufen(nacht.kp).map((f, n) => <span key={n} style={quadrat(f)} />)}</span>}</div>
       )}
-      {zeigeStrassen && !versteckt && (
+      {zeigeStrassen && !versteckt && (zeigeLegende || strassen.fehlt || strassen.laedt) && (
         <div role="status" style={hinweisStil}>
           {strassen.fehlt ? tx("strasse.fehlt") : strassen.laedt ? tx("strasse.laedt") : ([1, 2, 3, 4, 5, 6, 7, 8, 9, 0] as const).map((n) => (
             <span key={n} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginRight: 8, whiteSpace: "nowrap" }}>
@@ -1412,7 +1424,7 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
               <Prognoseleiste daten={orteDaten} ab={Math.floor(indexBei(orteDaten.zeiten, zeitBei(wind.zeiten, t)) + 1e-6)} auswahl={vorschauOrt} mitte={mitte} setAuswahl={setVorschauOrt} windText={(v) => (v == null ? "–" : text(v, einheit))} einheit={einheit === "kmh" ? "km/h" : "m/s"} locale={FORMAT_LOCALE[sprache]} tx={tx} />
             )}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 11 }}>
-              <strong style={{ minWidth: 0 }}>{tx("karte.uhr", { zeit: jetztLabel })} <span style={{ fontWeight: 400, color: "#5b7491" }}>{tx("karte.zeitHinweis")}</span></strong>
+              <strong style={{ minWidth: 0 }}>{tx("karte.uhr", { zeit: jetztLabel })} {zeigeLegende && <span style={{ fontWeight: 400, color: "#5b7491" }}>{tx("karte.zeitHinweis")}</span>}</strong>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 3, flex: "none" }}>
                 <button type="button" disabled={tempo === TEMPI[0]} onClick={() => setTempo((v) => TEMPI[Math.max(0, TEMPI.indexOf(v) - 1)])} aria-label={tx("karte.langsamer")} title={tx("karte.langsamer")} style={{ ...knopf(false), padding: "1px 7px", fontSize: 11, opacity: tempo === TEMPI[0] ? 0.4 : 1 }}>−</button>
                 <span style={{ minWidth: 24, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{tempo === 0.5 ? "½" : tempo}×</span>
@@ -1426,9 +1438,17 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
               )}
               <button type="button" disabled={t <= start} onClick={() => stundenSchritt(-1)} aria-label={tx("karte.stundeZurueck")} title={tx("karte.stundeZurueck")} style={{ ...schrittKnopf, opacity: t <= start ? 0.4 : 1 }}>{"◀\uFE0E◀\uFE0E"}</button>
               <button type="button" disabled={t <= start} onClick={() => einSchritt(-1)} aria-label={tx("karte.schrittZurueck")} title={tx("karte.schrittZurueck")} style={{ ...schrittKnopf, opacity: t <= start ? 0.4 : 1 }}>{"◀\uFE0E"}</button>
-              <input type="range" min={0} max={Math.round((max - start) * SCHRITTE_PRO_STUNDE)} step={1} value={Math.round((t - start) * SCHRITTE_PRO_STUNDE)} onChange={(e) => { setSpielt(false); setT(aufSchritt(start + Number(e.target.value) / SCHRITTE_PRO_STUNDE)); }} aria-label={tx("karte.stunde")} style={{ flex: 1, minWidth: 0, height: 30, margin: 0 }} />
+              <input type="range" min={0} max={Math.round((reglerBis - reglerVon) * SCHRITTE_PRO_STUNDE)} step={1} value={Math.round((t - reglerVon) * SCHRITTE_PRO_STUNDE)} onChange={(e) => { setSpielt(false); setT(aufSchritt(reglerVon + Number(e.target.value) / SCHRITTE_PRO_STUNDE)); }} aria-label={tx("karte.stunde")} style={{ flex: 1, minWidth: 0, height: 30, margin: 0 }} />
               <button type="button" disabled={t >= max} onClick={() => einSchritt(1)} aria-label={tx("karte.schrittVor")} title={tx("karte.schrittVor")} style={{ ...schrittKnopf, opacity: t >= max ? 0.4 : 1 }}>{"▶\uFE0E"}</button>
               <button type="button" disabled={t >= max} onClick={() => stundenSchritt(1)} aria-label={tx("karte.stundeVor")} title={tx("karte.stundeVor")} style={{ ...schrittKnopf, opacity: t >= max ? 0.4 : 1 }}>{"▶\uFE0E▶\uFE0E"}</button>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: 11 }}>
+              <span role="group" aria-label={tx("karte.skala")} style={{ display: "inline-flex", gap: 3, flex: "none" }}>
+                {(["tag", "woche"] as const).map((k) => (
+                  <button key={k} type="button" aria-pressed={skala === k} onClick={() => setSkala(k)} style={{ ...knopf(skala === k), padding: "2px 10px", fontSize: 11 }}>{tx(k === "tag" ? "karte.skalaTag" : "karte.skalaWoche")}</button>
+                ))}
+              </span>
+              <span style={{ color: "#5b7491", textAlign: "right", minWidth: 0 }}>{skala === "tag" ? `${datum(t)} · ${zeitBei(wind.zeiten, reglerVon).slice(11)}–${zeitBei(wind.zeiten, reglerBis).slice(11)}` : `${datum(reglerVon)} – ${datum(reglerBis)}`}</span>
             </div>
           </>
         ) : !wind ? (
