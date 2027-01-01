@@ -477,16 +477,17 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
     karte.current = map;
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new AttributionControl({ compact: true, customAttribution: `${uebersetze(spracheRef.current, "karte.attrWind")}: <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · ${uebersetze(spracheRef.current, "karte.attrStationen").replace("&", "&amp;")}: <a href="https://www.vegagerdin.is" target="_blank" rel="noopener noreferrer">Vegagerðin</a>, <a href="https://en.vedur.is" target="_blank" rel="noopener noreferrer">Veðurstofa Íslands</a>` }));
-    // Quellenangabe von Anfang an zum «i» eingeklappt. MapLibre klappt sie einmal selbst auf, sobald die erste Quelle
-    // geladen ist; genau das nehmen wir zurück. Antippen öffnet sie danach wie gewohnt.
+    // Quellenangabe von Anfang an zum «i» eingeklappt. MapLibre klappt sie einmal selbst auf, je nachdem schon beim
+    // Hinzufügen oder erst mit der ersten Quelle; genau das nehmen wir zurück. Antippen öffnet sie danach wie gewohnt.
     const quellen = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
-    const einklappen = new MutationObserver(() => {
-      if (!quellen?.classList.contains("maplibregl-compact")) return;
-      einklappen.disconnect();
+    const zuklappen = () => {
+      if (!quellen?.classList.contains("maplibregl-compact")) return false;
       quellen.classList.remove("maplibregl-compact-show");
       quellen.removeAttribute("open");
-    });
-    if (quellen) einklappen.observe(quellen, { attributes: true, attributeFilter: ["class"] });
+      return true;
+    };
+    const einklappen = new MutationObserver(() => { if (zuklappen()) einklappen.disconnect(); });
+    if (quellen && !zuklappen()) einklappen.observe(quellen, { attributes: true, attributeFilter: ["class"] });
     map.on("error", (e) => {
       const m = e.error?.message ?? "";
       if (/style|Failed to fetch|NetworkError/i.test(m)) setKarteFehler("karte.basiskarte");
@@ -1390,6 +1391,13 @@ export default function IslandKarte({ einstellungen }: { einstellungen: KartenEi
               </span>
             )}</div>
         )}
+      {/* Sonnenwind jetzt: negatives Bz und hohes Tempo begünstigen Nordlicht */}
+      {zeigeNordlicht && nacht.sonnenwind && (
+        <div role="status" style={hinweisStil}>
+          🛰 {tx("nordlicht.sonnenwind", { bz: nacht.sonnenwind.bz?.toFixed(1) ?? "–", tempo: nacht.sonnenwind.tempo == null ? "–" : Math.round(nacht.sonnenwind.tempo), zeit: new Date(nacht.sonnenwind.zeit).toISOString().slice(11, 16) })}
+          {zeigeLegende && <span style={{ fontWeight: 400 }}> · {tx(nacht.ovation ? "nordlicht.ovation" : "nordlicht.nurKp")}</span>}
+        </div>
+      )}
       {zeigeNordlicht && (zeigeLegende || nacht.fehlt || !nacht.dunkel || nacht.kp == null) && (
         <div role="status" style={hinweisStil}>{nacht.fehlt ? tx("nordlicht.fehlt") : !nacht.dunkel ? tx("nordlicht.hell") : nacht.kp == null ? tx("nordlicht.ohneKp") : tx(istStark(nacht.kp) ? "nordlicht.kpStark" : "nordlicht.kp", { kp: Math.round(nacht.kp) })}
           {!nacht.fehlt && nacht.dunkel && <span style={{ display: "inline-flex", gap: 2, marginLeft: 6, verticalAlign: "middle" }}>{nordlichtStufen(nacht.kp).map((f, n) => <span key={n} style={quadrat(f)} />)}</span>}</div>
