@@ -61,3 +61,12 @@ export function nordlichtStufe(sonne: number, wolken: number, kp: number): numbe
   const chance = (1 - bedeckt) * klemme(0.3 + kp / 7);
   return chance >= 0.6 ? 3 : chance >= 0.4 ? 2 : chance >= 0.22 ? 1 : 0;
 }
+
+/** Stufe aus der OVATION-Wahrscheinlichkeit (%); unter 5 % wird nichts gezeigt */
+export function ovationStufe(sonne: number, wolken: number, prozent: number): number | null {
+  if (sonne > -8 || prozent < 5) return null;
+  const bedeckt = klemme(wolken / 100);
+  if (bedeckt >= 0.7) return null;
+  const chance = (1 - bedeckt) * klemme(prozent / 40);
+  return chance >= 0.6 ? 3 : chance >= 0.4 ? 2 : chance >= 0.22 ? 1 : 0;
+}

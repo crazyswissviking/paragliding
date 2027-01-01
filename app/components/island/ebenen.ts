@@ -1,8 +1,9 @@
 "use client";
 // Zusätzliche Ebenen der Island-Karte: Tag/Nacht mit Nordlicht und der Strassenzustand in Farbe. Daten werden erst beim Einschalten geholt.
+import { ovationBei, ovationGilt, type NoaaDaten, type Sonnenwind } from "../../lib/island/noaa";
 import { useEffect, useRef, useState } from "react";
 import { Popup, type GeoJSONSource, type Map as MapLibreMap, type MapGeoJSONFeature, type MapMouseEvent } from "maplibre-gl";
-import { kpBei, nachtFarbe, nordlichtStufe, nordlichtStufen, wolkenBei, type Farbe, type Kp, type Wolken } from "../../lib/island/nordlicht";
+import { kpBei, nachtFarbe, nordlichtStufe, nordlichtStufen, ovationStufe, wolkenBei, type Farbe, type Kp, type Wolken } from "../../lib/island/nordlicht";
 import { bildHochladen, ebeneAus, ebeneDarueber, zeichneFlaeche } from "./flaeche";
 import type { Strasse } from "../../lib/island/strassen";
 import { indexBei, sonnenHoehe } from "../../lib/island/zeit";
@@ -61,7 +62,7 @@ function zeichneQuadrate(m: MapLibreMap, id: string, bild: HTMLCanvasElement, g:
   m.setLayoutProperty(id, "visibility", "visible");
 }
 
-export type NachtStand = { kp: number | null; dunkel: boolean; fehlt: boolean };
+export type NachtStand = { kp: number | null; dunkel: boolean; fehlt: boolean; ovation: boolean; sonnenwind: Sonnenwind | null };
 
 export function useNachtEbene(karte: { current: MapLibreMap | null }, bereit: boolean, schatten: boolean, nordlicht: boolean, ms: number): NachtStand {
   const { daten, fehlt } = useNachladen<{ kp: Kp[] | null; wolken: Wolken | null }>("/api/island/nordlicht", nordlicht, 30);
@@ -69,6 +70,8 @@ export function useNachtEbene(karte: { current: MapLibreMap | null }, bereit: bo
   const cvAurora = useRef<HTMLCanvasElement | null>(null);
   const zeit = Math.round(ms / 300_000) * 300_000; // neu zeichnen nur alle 5 Minuten Kartenzeit
   const kp = daten?.kp ? kpBei(daten.kp, zeit) : null;
+  const { daten: noaa } = useNachladen<NoaaDaten>("/api/island/noaa", nordlicht, 5);
+  const ovation = noaa?.ovation && ovationGilt(noaa.ovation, ms) ? noaa.ovation : null;
 
   useEffect(() => {
     const m = karte.current;
@@ -106,12 +109,15 @@ export function useNachtEbene(karte: { current: MapLibreMap | null }, bereit: bo
     const farben = nordlichtStufen(kp);
     zeichneQuadrate(m, "aurora", (cvAurora.current ??= document.createElement("canvas")), w, (lat, lng) => {
       const wolken = wolkenBei(w, i, lat, lng);
-      const stufe = wolken == null ? null : nordlichtStufe(sonnenHoehe(zeit, lat, lng), wolken, kp ?? 2);
+      if (wolken == null) return null;
+      // Rund um «jetzt» die Aurora-Karte von NOAA, sonst die Kp-Vorhersage
+      const prozent = ovation ? ovationBei(ovation, lat, lng) : null;
+      const stufe = prozent == null ? nordlichtStufe(sonnenHoehe(zeit, lat, lng), wolken, kp ?? 2) : ovationStufe(sonnenHoehe(zeit, lat, lng), wolken, prozent);
       return stufe == null ? null : farben[stufe];
     });
-  }, [karte, bereit, nordlicht, zeit, daten, kp]);
+  }, [karte, bereit, nordlicht, zeit, daten, kp, ovation]);
 
-  return { kp, dunkel: sonnenHoehe(zeit, 64.9, -19) < -6, fehlt: fehlt || (!!daten && (!daten.kp || !daten.wolken)) };
+  return { kp, dunkel: sonnenHoehe(zeit, 64.9, -19) < -6, fehlt: fehlt || (!!daten && (!daten.kp || !daten.wolken)), ovation: !!ovation, sonnenwind: noaa?.wind ?? null };
 }
 
 // Farben und Ränder der Legende auf umferdin.is, Reihenfolge wie Stufe

@@ -2,6 +2,7 @@
 // Quellen: Open-Meteo (https://open-meteo.com), Vegagerðin / Icelandic Road and Coastal Administration (https://gagnaveita.vegagerdin.is),
 // Veðurstofa Íslands / Icelandic Met Office (https://api.vedur.is/weather, offene Daten, Namensnennung)
 
+import { parseOvation, parseSonnenwind } from "./noaa";
 import { unstable_cache } from "next/cache";
 import { druckUrl, parseDruck } from "./druck";
 import { ORTE, type Ort } from "./orte";
@@ -394,6 +395,12 @@ export const ladeStrassen = async () => verbinde(await ladeNetz(), await ladeZus
 
 // --- Nordlicht ---
 export const ladeKp = () => zwischen("kp", 30 * 60_000, async () => parseKp(await json("https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json")));
+
+export const ladeOvation = () => zwischen("ovation", 5 * 60_000, async () => parseOvation(await json("https://services.swpc.noaa.gov/json/ovation_aurora_latest.json")));
+export const ladeSonnenwind = () => zwischen("sonnenwind", 5 * 60_000, async () => {
+  const [mag, plasma] = await Promise.all(["mag", "wind"].map((n) => json(`https://services.swpc.noaa.gov/json/rtsw/rtsw_${n}_1m.json`).catch(() => null)));
+  return parseSonnenwind(mag, plasma);
+});
 
 export const ladeWolken = () => dauerhaft("wolken", 3 * 3600_000, async (): Promise<Wolken> => {
   const g = gitterPunkte();
